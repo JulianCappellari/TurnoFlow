@@ -3,18 +3,34 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
+  "dependencies": {
+    "tsx": "^4.23.15"
+  },
   "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write",
+    "format:check": "prettier --check",
+    "build": "npm run build -w @turnoflow/web",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down -v",
     "db:migrate": "tsx packages/db/src/cli-migrate.ts",
+    "db:bootstrap-owner": "tsx packages/db/src/cli-bootstrap-owner.ts",
+    "db:bootstrap-support": "tsx packages/db/src/cli-bootstrap-support.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "playwright test apps/web/e2e --workers=1",
+    "test:restore": "tsx packages/db/src/dev/restore-smoke.ts",
+    "test:load": "tsx apps/api/src/dev/load-smoke.ts",
     "test:stress": "cross-env STRESS=1 vitest run packages/db/test/scheduling.stress.test.ts",
     "dev:db": "docker compose up -d --wait postgres",
+    "dev:demo": "tsx apps/api/src/dev/demo.ts",
     "dev:seed": "tsx apps/api/src/dev/seed.ts",
     "dev:api": "tsx apps/api/src/server.ts",
     "dev:web": "npm run dev -w @turnoflow/web",
@@ -23,12 +39,17 @@
     "dev:createdb": "tsx packages/db/src/cli-createdb.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.1",
     "@types/luxon": "^3.4.2",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "cross-env": "^7.0.3",
-    "tsx": "^4.23.15",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
   }
 }

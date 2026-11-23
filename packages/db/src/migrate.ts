@@ -4,6 +4,19 @@ import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations/', import.meta.url));
+const migrationNames = async () => (await readdir(MIGRATIONS_DIR)).filter((file) => file.endsWith('.sql')).sort();
+
+/** Checks the schema needed by this release using the runtime connection. */
+export async function schemaReady(pool: Pool): Promise<boolean> {
+  const names = await migrationNames();
+  if (!names.length) return false;
+  const query = {
+    text: 'SELECT count(*)::int = cardinality($1::text[]) AS ready FROM schema_migrations WHERE name = ANY($1::text[])',
+    values: [names],
+    query_timeout: 2_000,
+  };
+  return (await pool.query<{ ready: boolean }>(query)).rows[0]?.ready === true;
+}
 
 /** Applies pending SQL migrations in filename order. Safe to run from several instances at once. */
 export async function migrate(pool: Pool): Promise<string[]> {
@@ -17,7 +30,7 @@ export async function migrate(pool: Pool): Promise<string[]> {
       (await client.query<{ name: string; checksum: string }>('SELECT name, checksum FROM schema_migrations')).rows
         .map((r) => [r.name, r.checksum]),
     );
-    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+    const files = await migrationNames();
     for (const file of files) {
       const sql = await readFile(MIGRATIONS_DIR + file, 'utf8');
       const checksum = createHash('sha256').update(sql).digest('hex');

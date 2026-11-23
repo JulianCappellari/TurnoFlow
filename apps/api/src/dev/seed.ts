@@ -41,7 +41,7 @@ try {
   } else {
     console.log('Demo tenant already exists.');
   }
-  await pool.query('UPDATE clinics SET agent_enabled = true WHERE tenant_id = $1', [t.id]); // demo only: the flag is OFF by default
+  await pool.query('UPDATE clinics SET agent_enabled = true, agent_paused = false WHERE tenant_id = $1 AND NOT agent_paused', [t.id]); // preserve an operator pause
   await pool.query(
     `INSERT INTO channel_accounts (tenant_id, clinic_id, provider, external_account_ref)
      SELECT $1, id, 'whatsapp', 'demo-phone-1' FROM clinics WHERE tenant_id = $1 ORDER BY created_at LIMIT 1

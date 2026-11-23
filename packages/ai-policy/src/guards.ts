@@ -53,6 +53,12 @@ export const claimsConfirmation = (text: string): boolean => ACCENTED_PRETERITE.
 /** The assistant never sends links (phishing and payment-link abuse; real links are system-generated, P1). */
 export const containsLink = (text: string): boolean => /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|me|ly)\b\/)/i.test(text);
 
+/** Appointment times come from backend-composed offers and published office hours. */
+export function inventsTimeOfDay(text: string): boolean {
+  return /\b(?:[01]?\d|2[0-3])[:.][0-5]\d\b/.test(text) ||
+    /\b(?:a las?|desde las?|hasta las?|tipo las?) (?:\d{1,2}|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete|dieciocho|diecinueve|veinte|veinti\w+|medianoche|mediodia)\b/.test(normalize(text));
+}
+
 /** Data minimization toward the model provider: no phone numbers, e-mails or long digit sequences leave the platform (spec 13.4). */
 export function redactForLlm(text: string): string {
   return text

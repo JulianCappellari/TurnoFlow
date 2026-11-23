@@ -1,6 +1,6 @@
 import {
   BLOCKING_APPOINTMENT_STATUSES, DomainError, assertAppointmentTransition, generateSlots, isDomainError,
-  type Interval, type Slot, type WeeklyRule,
+  type AppointmentStatus, type Interval, type Slot, type WeeklyRule,
 } from '@turnoflow/domain';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -113,11 +113,10 @@ export class SchedulingService {
     const now = clock(ctx);
 
     return withTx(this.pool, async (c) => {
+      await lockProfessionalAgenda(c, ctx.tenantId, professionalId);
       const prof = await one<{ clinic_id: string; active: boolean }>(
         c, 'SELECT clinic_id, active FROM professionals WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, professionalId]);
       if (!prof || !prof.active) throw notFound('Professional');
-
-      await lockProfessionalAgenda(c, ctx.tenantId, professionalId);
 
       const clinic = await one<ClinicRow>(c, 'SELECT * FROM clinics WHERE tenant_id = $1 AND id = $2 AND status = \'ACTIVE\'', [ctx.tenantId, prof.clinic_id]);
       if (!clinic) throw notFound('Clinic');
@@ -183,9 +182,9 @@ export class SchedulingService {
   }
 
   /** RF-051: idempotent expiry job, safe to run from many workers at once. Returns how many holds expired. */
-  async expireHolds(now: Date = new Date()): Promise<number> {
+  async expireHolds(now?: Date): Promise<number> {
     const r = await this.pool.query(
-      `UPDATE booking_holds SET status = 'EXPIRED' WHERE status = 'ACTIVE' AND expires_at <= $1`, [now]);
+      `UPDATE booking_holds SET status = 'EXPIRED' WHERE status = 'ACTIVE' AND expires_at <= COALESCE($1::timestamptz, now())`, [now ?? null]);
     return r.rowCount ?? 0;
   }
 
@@ -225,7 +224,12 @@ export class SchedulingService {
 
         const patient = await one(c, 'SELECT 1 FROM patients WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, patientId]);
         if (!patient) throw notFound('Patient');
-        const clinic = await one<ClinicRow>(c, 'SELECT * FROM clinics WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, hold.clinic_id]);
+        const clinic = ctx.actor.type === 'agent'
+          ? await one<ClinicRow & { agent_paused: boolean }>(c, 'SELECT * FROM clinics WHERE tenant_id = $1 AND id = $2 FOR SHARE', [ctx.tenantId, hold.clinic_id])
+          : await one<ClinicRow>(c, 'SELECT * FROM clinics WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, hold.clinic_id]);
+        if (ctx.actor.type === 'agent' && clinic && 'agent_paused' in clinic && clinic.agent_paused) {
+          throw new DomainError('FORBIDDEN', 'El asistente está pausado en esta sede.');
+        }
 
         let appointmentId: string;
         try {
@@ -290,9 +294,34 @@ export class SchedulingService {
           WHERE tenant_id = $1 AND id = $2`,
         [ctx.tenantId, appointmentId, now, input.reason ?? null, actorRef(ctx)],
       );
-      await audit(c, ctx, { action: 'appointment.cancelled', objectType: 'appointment', objectId: appointmentId, reason: input.reason });
+      await audit(c, ctx, { action: 'appointment.cancelled', objectType: 'appointment', objectId: appointmentId });
       await outbox(c, ctx.tenantId, 'appointment', appointmentId, 'appointment.cancelled');
       return { appointmentId, status: 'CANCELLED', alreadyCancelled: false };
+    });
+  }
+
+  // ------------------------------------------------------------------ attendance (RF-033)
+
+  /** Reception records attendance without changing the scheduled interval or deleting the appointment. */
+  async recordAttendance(ctx: Ctx, appointmentIdRaw: string, status: 'IN_PROGRESS' | 'COMPLETED' | 'NO_SHOW') {
+    const appointmentId = requireUuid(appointmentIdRaw, 'Appointment');
+    return withTx(this.pool, async (c) => {
+      const pre = await one<{ professional_id: string }>(c, 'SELECT professional_id FROM appointments WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, appointmentId]);
+      if (!pre) throw notFound('Appointment');
+      await lockProfessionalAgenda(c, ctx.tenantId, pre.professional_id);
+      const appt = await one<{ status: AppointmentStatus; start_at: Date; occupied_until: Date; now: Date }>(c,
+        `SELECT status, start_at, occupied_until, COALESCE($3::timestamptz, now()) AS now FROM appointments WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        [ctx.tenantId, appointmentId, ctx.now ?? null]);
+      if (!appt) throw notFound('Appointment');
+      if (appt.status === status) return { appointmentId, status };
+      assertAppointmentTransition(appt.status, status);
+      const earliest = status === 'IN_PROGRESS' ? appt.start_at : appt.occupied_until;
+      if (appt.now < earliest) throw new DomainError('RULE_VIOLATION', status === 'IN_PROGRESS'
+        ? 'El turno todavía no empezó.' : 'Esperá a que termine el turno y su pausa posterior para cerrar la asistencia.');
+      await c.query('UPDATE appointments SET status = $3, version = version + 1, updated_at = $4 WHERE tenant_id = $1 AND id = $2',
+        [ctx.tenantId, appointmentId, status, appt.now]);
+      await audit(c, ctx, { action: 'appointment.attendance_recorded', objectType: 'appointment', objectId: appointmentId, metadata: { previous: appt.status, status } });
+      return { appointmentId, status };
     });
   }
 
@@ -340,7 +369,7 @@ export class SchedulingService {
         [ctx.tenantId, ids, startsAt, endsAt, BLOCKING_APPOINTMENT_STATUSES]);
 
       await audit(c, ctx, {
-        action: 'schedule_exception.created', objectType: 'schedule_exception', objectId: exceptionId, reason: input.reason,
+        action: 'schedule_exception.created', objectType: 'schedule_exception', objectId: exceptionId,
         metadata: { kind: input.kind, affectedAppointments: affected.length, releasedHolds: released.rowCount ?? 0 },
       });
       return {

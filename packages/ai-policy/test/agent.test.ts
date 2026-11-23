@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
-import { InboxService, MockWhatsAppSender, dispatchOutbox, tryLockConversation } from '@turnoflow/db';
+import { approvedAddress, ClinicFactsService, InboxService, MockWhatsAppSender, dispatchOutbox, tryLockConversation } from '@turnoflow/db';
 import {
   ERROR_TEXT, HANDOFF_TEXT, RELEASED_TEXT, RuleBasedMockLlm, URGENCY_TEXT, handleInbound, runAgentJobs,
   type AgentDeps, type LlmGateway, type LlmRequest, type LlmTurn, type RunOutcome,
@@ -45,6 +45,23 @@ const modeOf = async (id: string) => (await pool.query('SELECT mode, escalation_
 const count = async (sql: string, p: unknown[]) => Number((await pool.query(sql, p)).rows[0].count);
 const appts = (w: World) => count(`SELECT count(*) FROM appointments WHERE tenant_id = $1 AND status = 'CONFIRMED'`, [w.tenantId]);
 const holds = (w: World, status = 'ACTIVE') => count(`SELECT count(*) FROM booking_holds WHERE tenant_id = $1 AND status = $2`, [w.tenantId, status]);
+
+it('uses only the current approved address and writes it directly to the conversation', async () => {
+  const { w, id } = await convo();
+  const facts = new ClinicFactsService(pool);
+  const ctx = { tenantId: w.tenantId, actor: { type: 'user' as const, id: 'test-owner' } };
+  const original = await facts.saveAddress(ctx, w.clinicId, 'Calle de prueba 123');
+  expect(await approvedAddress(pool, w.tenantId, w.clinicId, NOW)).toBeUndefined();
+  const replacement = await facts.saveAddress(ctx, w.clinicId, 'Avenida sintética 456');
+  await expect(facts.publishAddress(ctx, w.clinicId, original.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await facts.publishAddress(ctx, w.clinicId, replacement.id);
+  expect(await approvedAddress(pool, randomUUID(), w.clinicId, NOW)).toBeUndefined();
+  expect(await turn(deps(new RuleBasedMockLlm()), w, id, '¿Cuál es la dirección?')).toBe('REPLIED');
+  expect((await bots(id)).at(-1)).toBe('La dirección de la sede es Avenida sintética 456.');
+  await facts.withdrawAddress(ctx, w.clinicId, replacement.id);
+  expect(await turn(deps(new RuleBasedMockLlm()), w, id, '¿Cuál es la dirección?')).toBe('HANDOFF');
+  expect((await bots(id)).at(-1)).toBe(HANDOFF_TEXT);
+});
 
 describe('booking through the agent (mock model, real database)', () => {
   it('greeting -> offers -> choice -> temporary hold -> explicit yes -> confirmed appointment', async () => {

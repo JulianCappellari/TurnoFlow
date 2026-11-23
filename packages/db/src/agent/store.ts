@@ -56,10 +56,17 @@ export async function startRun(pool: Pool, input: { tenantId: string; conversati
   return r.rows[0]?.id ?? null;
 }
 
-export async function finishRun(pool: Pool, runId: string, r: { status: 'DONE' | 'SKIPPED' | 'FAILED'; outcome: string; llmCalls: number; toolCalls: number }): Promise<void> {
+export async function finishRun(pool: Pool, tenantId: string, runId: string, r: {
+  status: 'DONE' | 'SKIPPED' | 'FAILED'; outcome: string; llmCalls: number; toolCalls: number; meterMock?: boolean;
+}): Promise<void> {
   await pool.query(
-    `UPDATE agent_runs SET status = $2, outcome = $3, llm_calls = $4, tool_calls = $5, finished_at = now() WHERE id = $1`,
-    [runId, r.status, r.outcome.slice(0, 60), r.llmCalls, r.toolCalls]);
+    `WITH finished AS (
+       UPDATE agent_runs SET status = $3, outcome = $4, llm_calls = $5, tool_calls = $6, finished_at = now()
+       WHERE tenant_id = $1 AND id = $2 AND status = 'RUNNING' RETURNING tenant_id, id, llm_calls, created_at
+     ) INSERT INTO usage_ledger (tenant_id, agent_run_id, provider, units, cost_usd_micros, period)
+       SELECT tenant_id, id, 'mock', llm_calls, 0, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM')
+       FROM finished WHERE $7 AND llm_calls > 0 ON CONFLICT DO NOTHING`,
+    [tenantId, runId, r.status, r.outcome.slice(0, 60), r.llmCalls, r.toolCalls, r.meterMock ?? false]);
 }
 
 export async function saveAgentState(pool: Pool, tenantId: string, conversationId: string, state: unknown): Promise<void> {
@@ -89,11 +96,11 @@ export async function tryLockConversation(pool: Pool, tenantId: string, conversa
 
 /** Claims `agent.inbound` jobs from the outbox (same visibility-timeout pattern as the other queues). */
 export async function claimAgentJobs(pool: Pool, opts: { limit?: number; now?: Date; tenantId?: string } = {}) {
-  return rows<{ id: string; tenant_id: string; aggregate_id: string; payload_min: { conversationId?: string }; attempts: number }>(pool,
+  return rows<{ id: string; tenant_id: string; aggregate_id: string; payload_min: { conversationId?: string }; attempts: number; correlation_id: string }>(pool,
     `UPDATE outbox_events SET attempts = attempts + 1, next_attempt_at = COALESCE($1::timestamptz, now()) + interval '60 seconds'
       WHERE id IN (SELECT id FROM outbox_events WHERE type = 'agent.inbound' AND dispatched_at IS NULL AND next_attempt_at <= COALESCE($1::timestamptz, now())
                     AND ($3::uuid IS NULL OR tenant_id = $3) ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING id, tenant_id, aggregate_id, payload_min, attempts`, [opts.now ?? null, opts.limit ?? 10, opts.tenantId ?? null]);
+      RETURNING id, tenant_id, aggregate_id, payload_min, attempts, correlation_id`, [opts.now ?? null, opts.limit ?? 10, opts.tenantId ?? null]);
 }
 
 export async function completeAgentJob(pool: Pool, id: string, error?: string): Promise<void> {
