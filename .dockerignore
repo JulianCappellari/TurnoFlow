@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!apps/*/package.json
+!packages/*/package.json
+!apps/api/src/**
+apps/api/src/dev/**
+!apps/worker/src/**
+!apps/web/src/**
+!apps/web/index.html
+!apps/web/vite.config.ts
+!apps/web/tsconfig.json
+!packages/*/src/**
+packages/db/src/dev/**
+!packages/db/migrations/*.sql
+!ops/nginx.conf
