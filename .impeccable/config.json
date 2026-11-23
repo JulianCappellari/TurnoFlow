@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-11-23T17:49:45.524Z",
+        "reason": "Codex: .appt is a calendar appointment control; status-cancelled, status-needs_review/status-sync_conflict and status-completed deliberately vary its border and background. Preserve existing status marker, unchanged in this session."
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "apps/web/src/styles.css"
+        ],
+        "createdAt": "2026-11-23T17:49:46.120Z",
+        "reason": "Codex: .tabs button uses border-bottom as the selected navigation underline; border-radius is 6px 6px 0 0, leaving the underlined bottom corners square. This is navigation, not a rounded content card."
+      }
+    ]
+  }
+}
