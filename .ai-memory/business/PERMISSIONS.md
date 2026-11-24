@@ -9,7 +9,11 @@
 | patient.read / patient.write | yes | yes | yes | no | no |
 | inbox.read / inbox.takeover | yes | yes | yes | no | no |
 | override another person's conversation (release/close) | yes | yes | no | no | no |
+| clinic.manage (settings, operations, fact publishing, privacy review) | yes | yes | no | no | no |
+| record attendance and intake privacy requests | yes | yes | yes | no | no |
+| invite or revoke receptionist / practitioner | yes | yes | no | no | no |
+| invite or revoke admin_clinic | yes | no | no | no | no |
 
-Gaps vs spec: no `clinic.write`/`admin` permissions yet (no admin endpoints exist), no `privacy.request`, `analytics.read`, `payments.*` (P1). `practitioner` should eventually see only their own agenda (RF/US) - not implemented. `support_limited` must get just-in-time, audited access (US-003) - not implemented.
+Managed sessions check active membership, with TOTP required for owner/admin. Linked practitioners can view their own agenda only. Unlinked practitioners cannot use the agenda. Owner revocation/self-revocation are unavailable through the API. Temporary support access and permissions for executing privacy requests remain pending.
 
 Tenant isolation is enforced twice: every query filters by `tenant_id` and composite FKs forbid cross-tenant links. Foreign ids return 404, never 403 (no existence leak). Tests: TC-100 in `packages/db/test/schema.test.ts` and `apps/api/test/api.test.ts`.
