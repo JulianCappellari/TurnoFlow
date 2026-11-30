@@ -1,6 +1,6 @@
 # Guía para continuar TurnoFlow (Codex u otro agente)
 
-Estado al **2026-11-23**. Todo lo que dice "verificado" fue comprobado con tests o ejecución real en esta fecha (198 tests, typecheck y build en verde).
+Estado al **2026-11-25**. La demo local se inicia con `npm run dev:demo`. La [guía de empaquetado](PACKAGING.md) detalla la configuración técnica y la aceptación en sandbox. El [plan de pruebas](testing/TEST_PLAN.md) enumera la suite local y los ensayos de navegador, carga, restauración y estrés.
 Leé también `AGENTS.md` (reglas cortas) y `.ai-memory/` (memoria de continuidad).
 
 ---
@@ -11,40 +11,43 @@ Leé también `AGENTS.md` (reglas cortas) y `.ai-memory/` (memoria de continuida
 
 | Tema | Estado |
 |---|---|
-| Núcleo de agenda (esquema, reservas sin solapamiento, holds, idempotencia) | Hecho y verificado (TC-020, TC-021/022, TC-040, TC-100, 10.000 intentos) |
+| Núcleo de agenda (reservas sin solapamiento, holds, idempotencia y asistencia) | Hecho y verificado (TC-020, TC-021/022, TC-040, TC-100, 10.000 intentos) |
 | API HTTP de agenda, pacientes, bandeja, webhook firmado | Hecha y verificada |
-| Panel de recepción (Agenda + Bandeja) | Hecho; probado a mano, **sin tests automáticos de interfaz** |
-| Worker (ingesta, expiración de holds, agente, despacho) | Hecho; usa proveedor y modelo **simulados** |
-| Agente de IA (política, herramientas, guardas) | Hecho con modelo **simulado** |
-| Identidad real, MFA, invitaciones | **No existe** (hay un token HS256 provisorio) |
-| Administración (clínicas, profesionales, servicios, horarios, feriados) | **No existe** en API ni en la interfaz (solo el seed) |
-| Privacidad (exportar, rectificar, suprimir, retención) | **No existe** |
-| Observabilidad, alertas, tablero, modo degradado en el panel | **No existe** |
-| CI, lint, OpenAPI, pruebas E2E y de carga, Docker de despliegue | **No existe** |
-| Git | Repositorio `main` con primer commit local y remoto `origin` configurado (WP0 parcialmente hecho: falta CI y lint) |
+| Panel de recepción (Agenda + Bandeja) | Recorridos Chromium de agenda, baja, exportación y atención de una urgencia desde el móvil |
+| Worker (ingesta, expiración de holds, agente, despacho) | Proveedores simulados y trazas correlacionadas, con ensayo opcional de ventana y baja |
+| Agente de IA (política, herramientas, guardas) | Simulador evaluado con 200 conversaciones sintéticas |
+| Acceso de personal, MFA, invitaciones | Supabase Auth + TOTP y soporte temporal auditado. Identidad verificada con stub. Proyecto alojado pendiente |
+| Administración | Alta de sedes, profesionales, prestaciones, horarios y bloqueos en el panel. Citas existentes preservadas |
+| Privacidad | Alta, rectificación, revisión y cierre, exportación administrativa del tenant y por paciente. Autorización expresa para avisos de la clínica y baja auditada. Supresión y purga automática pendientes de validación |
+| Operación | Modo degradado, reintento de entradas, trazas, alertas persistidas, medición del simulador y presupuesto |
+| CI y lint | Configurados y verificados localmente; ejecución en GitHub pendiente de publicación |
+| E2E | Chromium en escritorio y móvil, con axe en las vistas del recorrido |
+| OpenAPI, carga y restauración | OpenAPI generado con snapshot, contratos compartidos de agenda, carga HTTP y restauración sintética verificables localmente |
+| Empaquetado | Docker para API, worker, migrador y panel. Compose con migración previa y /readyz. Plantilla y `npm run setup:check`. Despliegue sujeto a autorización |
+| Git | Commits P0 locales en `codex/p0-local`; cambios posteriores en el directorio de trabajo y CI remoto por verificar |
 
 Huecos conocidos que Codex debe tener presentes (están en los paquetes de trabajo):
-1. `git init` y el primer commit ya están hechos; falta CI y lint (WP0).
-2. El despachador **no respeta la ventana de 24 h de WhatsApp** ni tiene opt-out (RF-023, RN-021). Hoy es inocuo porque el proveedor es simulado; es obligatorio antes de conectar uno real (WP10).
+1. Git, lint y archivos de CI ya están preparados (WP0); falta verificar el pipeline publicado en GitHub.
+2. El despachador ensaya la ventana de texto libre y la baja con `WHATSAPP_DELIVERY_POLICY=window`. WhatsApp real requiere validar términos, contratos de eventos, consentimiento, plantillas e idempotencia del proveedor.
 3. Los eventos `appointment.confirmed` y `appointment.cancelled` se acumulan en la cola sin consumidor (no pasa nada malo; los usarán recordatorios y sincronización, que son P1).
 4. La carpeta está dentro de OneDrive: `node_modules` y la sincronización pelean. Mover el repositorio a una ruta fuera de OneDrive (por ejemplo `C:\dev\turnoflow`).
 5. La base de desarrollo es **efímera** (tmpfs): se pierde al bajar el contenedor. Es intencional.
 
 ---
 
-## 1. Puesta en marcha (15 minutos)
+## 1. Puesta en marcha local
 
 Requisitos: Node 24, npm 11, Docker Desktop.
 
 ```powershell
 cd <ruta-del-repo>
-npm install
-npm run db:up                      # PostgreSQL 16 en el puerto 54329
-npm test                           # esperado: 198 passed, 1 skipped
-npm run typecheck                  # esperado: sin errores
+npm ci
+npm run dev:demo
 ```
 
-Entorno de desarrollo (las variables **no** se cargan de `.env`: se definen en la terminal):
+El comando crea la base ficticia e inicia PostgreSQL, API, worker y panel. Abrí la URL del simulador que imprime la terminal. Para Agenda y Bandeja, abrí el panel con el token de esa sesión local.
+
+Para iniciar cada componente por separado, definí las variables en la terminal. Los comandos de desarrollo no cargan `.env`.
 
 ```powershell
 $env:DATABASE_URL="postgres://postgres:postgres@localhost:54329/turnoflow_dev"
@@ -132,20 +135,21 @@ Código con tests; autorización y tenant verificados en el servidor; errores co
 
 ---
 
-## 4. Decisiones abiertas (sección 23 de la especificación) y qué bloquean
+## 4. Decisiones del piloto (sección 23 de la especificación)
 
-| ID | Pendiente | Bloquea | Qué hacer mientras tanto |
-|---|---|---|---|
-| D-03/D-13/D-14 | Rol legal, contratos de datos, región, responsable de incidentes | Modelo de lenguaje real, proveedor real, producción | Todo simulado; documentar en `DATA_PROCESSING.md` |
-| D-04 | Consentimiento y baja (opt-out) | Mensajes automáticos fuera de conversación, alta de pacientes por el agente | Mecanismo configurable y apagado (WP4/WP10) |
-| D-05 | ¿WhatsApp permite este caso de uso bajo los términos vigentes? | Cliente real de WhatsApp | Revisar la forma de los payloads contra documentación oficial antes de cualquier tráfico real |
-| D-06 | Cómo identificar al paciente para cancelar/reprogramar por chat | Cancelación por el agente | El agente siempre deriva (ya implementado) |
-| D-09 | Dueño de la agenda (interna vs calendario externo) | Google Calendar (P1) | Fuente de verdad interna (ya es así) |
-| D-10 | Retención de mensajes/audios | Purga de mensajes | Purga técnica de `inbox_events` sí; mensajes configurables y desactivados |
-| D-11 | Precio, setup, límites de uso | Límites por plan | Solo alertas de costo |
-| D-12 | Atención fuera de horario / urgencias | Promesas de respuesta | Los textos no prometen tiempos (ya es así) |
+El 24 de noviembre de 2026 se aprobaron siete decisiones para diseño sintético. D-03, D-04, D-10 y D-13 requieren revisión de un profesional argentino en protección de datos antes del uso con pacientes reales.
 
-Antes de cada paquete, si necesita una de estas decisiones: **preguntá una sola vez al usuario** y seguí con lo independiente.
+| ID | Decisión aprobada para diseño | Condición o alcance |
+|---|---|---|
+| D-03 | La clínica es responsable de los datos. TurnoFlow los trata por su cuenta | Redactar o revisar con asesoría el contrato tipo de finalidad, acceso, confidencialidad y supresión al terminar. Consultar si corresponde inscribir las bases ante la AAIP |
+| D-04 | Responder al contacto iniciado por el paciente dentro de la conversación, sin otro consentimiento para ese envío. Registrar autorización expresa antes de iniciar mensajes desde la clínica y aplicar la baja de inmediato | El panel registra la autorización y la baja, y el worker las aplica a avisos simulados. Validar aviso, fundamento, evidencia y procedimiento con asesoría antes de uso real |
+| D-05 | Piloto condicionado a confirmación escrita de Meta o un proveedor oficial (BSP) | Mantener WhatsApp simulado. La conexión real requiere esa confirmación y una autorización separada |
+| D-06 | Recepción verifica la titularidad y ejecuta el cambio de turno | El asistente deriva siempre. La reprogramación en TurnoFlow sigue en P1 |
+| D-10 | 30 días para chats administrativos desde la última actividad y 7 para payloads técnicos procesados. Audios fuera de P0 | Mantener desactivada la purga automática mientras asesoría valida excepciones y respaldos. El plazo de chat no aplica a turnos ni registros de agenda. La clínica debe identificar el contenido que integra la historia clínica para conservarlo según el régimen aplicable |
+| D-12 | Atención humana según el horario de cada sede y derivación directa de urgencias | Cada sede verifica el teléfono de guardia. El aviso informa el próximo horario configurado cuando existe. El agente deriva sin consejo médico ni promesa de respuesta |
+| D-13 | Objetivo de base y respaldos en Argentina para producción. Sandbox con datos sintéticos en cualquier región | Antes de enviar datos reales a un proveedor externo, documentar destinos y subencargados y validar con asesoría el mecanismo de transferencia |
+
+La fuente de verdad de la agenda sigue siendo interna (D-09). D-11 (precio y límites) y D-14 (responsable de incidentes) quedan abiertos. Ante una decisión pendiente que afecte un paquete, preguntá una sola vez y seguí con lo independiente. [Registro de decisiones](../.ai-memory/history/DECISIONS.md)
 
 ---
 
@@ -155,6 +159,7 @@ Orden recomendado: **WP0 -> WP1 -> WP2 -> WP3 -> WP4 -> WP5 -> WP6 -> WP7 -> WP9
 
 ### WP0. Higiene del repositorio (0,5 día)
 **Objetivo:** historial, CI y calidad mínima.
+**Estado 2026-11-23 (Codex):** Node 24, ESLint tipado, Prettier por archivo, CI con PostgreSQL 16, estrés nocturno y Dependabot configurados. Zod actualizado a 4.6.7 por auditoría de seguridad; suite y typecheck pasan. La aceptación remota del CI queda pendiente de publicación por el usuario. El checkout sigue en OneDrive; no se movió ni se hicieron commits desde esta tarea.
 **Cómo:**
 1. Mover el repo fuera de OneDrive. `git init`, agregar `.gitattributes` (`* text=auto eol=lf`), primer commit "base verificada" (**pedir permiso al usuario para commitear**).
 2. `.nvmrc` con `24`, y `"engines": {"node": ">=24"}` en el `package.json` raíz.
@@ -166,6 +171,7 @@ Orden recomendado: **WP0 -> WP1 -> WP2 -> WP3 -> WP4 -> WP5 -> WP6 -> WP7 -> WP9
 ### WP1. Identidad, sesiones, MFA e invitaciones (RF-003, RF-004, RF-005; US-001/002; UC-01 precondición)
 **Objetivo:** reemplazar el token HS256 provisorio por acceso real, manteniendo la forma `Session {userId, tenantId, role}`.
 **Decisión previa (preguntar al usuario):** proveedor de identidad gestionado (Auth0, Clerk, Keycloak, Supabase Auth, etc.) o propio. La especificación sugiere gestionado con MFA. Recomendación: **un adaptador** `AuthProvider` en `apps/api/src/auth/` con una implementación real y otra de test, para no atarse.
+**Selección 2026-11-23:** el usuario eligió Supabase Auth + TOTP. El acceso, las sesiones de TurnoFlow, las invitaciones a cuentas existentes, el alta inicial, el vínculo con la agenda, la revocación y las concesiones temporales para soporte están implementados. Quedan pendientes la prueba en un proyecto alojado, la recuperación y el correo automático. [Configuración de acceso](STAFF_ACCESS.md)
 **Cómo:**
 1. Migración `005_identity.sql`: `invitations(id, tenant_id, email, role, token_hash, expires_at, used_at, created_by, created_at)`; `memberships.session_epoch int default 1` (se incrementa al revocar); `professionals.user_id uuid null` (vínculo profesional-usuario, para que `practitioner` vea solo su agenda).
 2. Rutas: `POST /auth/invitations` (permiso `admin`: owner/admin_clinic; token aleatorio de un uso, se guarda su hash, vence), `POST /auth/invitations/accept`, `DELETE /memberships/:userId` (revocación: sube `session_epoch`).
@@ -185,6 +191,7 @@ Orden recomendado: **WP0 -> WP1 -> WP2 -> WP3 -> WP4 -> WP5 -> WP6 -> WP7 -> WP9
 
 ### WP3. Administración de la clínica (UC-01; RF-001, RF-002, RF-008, RF-009, RF-010; RF-032; TC-001)
 **Objetivo:** que un administrador configure todo sin tocar la base.
+**Estado:** alta de sedes y edición de reglas, profesionales, prestaciones, horarios y bloqueos probados. Los cambios detectan turnos fuera de horario y no los mueven. Recepción conserva el alcance original y los bloqueos los gestionan titular y administración hasta resolver el permiso específico.
 **Cómo:**
 1. Permisos nuevos en `auth.ts`: `clinic.write`, `schedule.write` (owner, admin_clinic). Decisión a confirmar: ¿recepción puede crear **bloqueos/ausencias** (RF-032 lo sugiere) pero no editar horarios semanales? Implementarlo así y registrarlo en DECISIONS.
 2. Servicio `AdminService` en `packages/db/src/admin/service.ts` (todo con `Ctx`, auditoría de cada cambio con ids, sin datos personales):
@@ -200,23 +207,23 @@ Orden recomendado: **WP0 -> WP1 -> WP2 -> WP3 -> WP4 -> WP5 -> WP6 -> WP7 -> WP9
 
 ### WP4. Pacientes y privacidad (RF-011, RF-012, RF-049, RF-050; UC-12; RN-024)
 **Objetivo:** directorio mínimo y derechos del titular.
-**Decisión previa:** D-03, D-04, D-10 (preguntar). Implementar mecanismos configurables y conservadores.
+**Diseño aprobado:** D-03, D-04 y D-10, con validación legal previa a producción. El consentimiento y la exportación administrativa individual funcionan en la demo. La supresión y la purga automática quedan desactivadas.
 **Cómo:**
 1. Pantalla `/patients`: búsqueda, edición (rectificación), citas del paciente, estado de privacidad. Evitar historia clínica (no agregar campos clínicos).
 2. `ConsentService` sobre `consent_records` (propósito, versión del aviso, fuente, fecha, revocación). Sin texto de consentimiento inventado: el texto lo aporta el asesor legal; guardarlo como versión configurable.
 3. Solicitudes: `POST /privacy/requests` (permiso `privacy.request`), listado y resolución por admin; estados `OPEN -> IN_REVIEW -> COMPLETED|REJECTED`.
 4. **Exportación** (RF-049): `GET /exports/tenant` (solo owner), JSON estructurado por entidad, en streaming, con límite de frecuencia, **auditada**; TC-101: sin permiso se deniega y queda auditoría.
-5. **Supresión/anonimización**: reemplazar nombre y teléfono por marcadores únicos (el índice único de teléfono exige un sufijo), conservar citas por obligación de retención; no tocar copias de seguridad (documentar el ciclo).
-6. **Retención técnica**: job en el worker que borra `inbox_events.payload` ya `DONE` tras N días (por defecto 7) y conserva el rastro mínimo. Retención de `messages` configurable por clínica y **desactivada por defecto** hasta D-10.
+5. **Supresión/anonimización:** diseñar el circuito de resolución, preservación y eventual anonimización conforme al contrato y la revisión legal.
+6. **Retención:** diseño de 7 días para el payload técnico procesado y 30 para los chats administrativos, con preservación según las excepciones aprobadas. El worker conserva los payloads mientras la purga automática siga desactivada.
 7. Opt-out: columna `patients.opt_out` y comprobación en el despachador antes de cualquier envío automático **iniciado por el sistema** (respuestas dentro de una conversación iniciada por el paciente sí se permiten).
 **Tests:** TC-100/101/105 (exportar sin permiso, supresión efectiva, no filtración entre tenants), anonimizar no rompe agenda, purga de payloads.
 
 ### WP5. Operación y observabilidad (RF-047, RF-048, RF-051, RF-052; RNF-015, RNF-020)
 **Cómo:**
-1. Logs estructurados también en el worker (reutilizar pino), con `correlationId` desde el webhook hasta el despacho (propagar en `inbox_events`/`outbox_events.payload_min`, solo ids).
+1. Logs JSON en el worker. El UUID `correlationId` se guarda en `inbox_events` y `outbox_events` y se propaga desde el webhook hasta el despacho.
 2. `GET /metrics/operations` (permiso `analytics.read`, agregados por intervalo): citas por estado, conversaciones por modo, antigüedad del pendiente más viejo, resultados del agente (`agent_runs.outcome`), tasa de fallos, profundidad de colas, eventos `DEAD`, mensajes `FAILED`/`SUPPRESSED`.
 3. Pantalla **Tablero** con fórmulas explicadas (spec 16.2) y estados de carga/vacío/error.
-4. Alertas: el worker evalúa reglas simples (cola > N, `DEAD` > 0, outbox pendiente > 5 min, expiración de holds atrasada) y escribe en tabla `alerts` + log; mostrar en el tablero. Notificación externa queda para después (necesita servicios con costo).
+4. El worker conserva las alertas activas y resueltas en `operation_alerts`. Operación muestra las condiciones vigentes de colas, holds y presupuesto.
 5. **Modo degradado (RF-052)**: interruptor en la interfaz para `clinics.agent_enabled`; pantalla de **incidentes** con eventos `DEAD` y mensajes fallidos y acción de reintento idempotente (poner `status='PENDING'` y `next_attempt_at=now()`), siempre auditada.
 6. Métricas de Prometheus (`prom-client`) en un endpoint interno, opcional.
 **Tests:** agregados correctos con datos sembrados, reintento no duplica mensajes, el interruptor apaga el encolado del agente (ya cubierto en el nivel de datos).
@@ -235,25 +242,28 @@ Orden recomendado: **WP0 -> WP1 -> WP2 -> WP3 -> WP4 -> WP5 -> WP6 -> WP7 -> WP9
 **Aceptación:** pipeline E2E verde y reportes guardados.
 
 ### WP9. Fuente de información aprobada para el agente (RF-025 parcial; RN-006)
-**Por qué:** hoy el agente solo sabe horarios y prácticas; todo lo demás deriva a una persona.
+**Por qué:** las respuestas institucionales necesitan una fuente aprobada por la clínica.
+**Estado:** dirección pública con borrador, publicación, retiro y respuesta directa del backend. El agente deriva si falta una dirección aprobada. Tarifas, cobertura y política de cancelación siguen en manos de recepción.
 **Cómo:** migración con `clinic_facts(id, tenant_id, clinic_id, topic, body, version, approved_by, approved_at, valid_to)` (dirección, aclaración sobre obras sociales, política de cancelación, indicaciones administrativas); pantalla de edición con **aprobación explícita**; `getApprovedPolicy` en `packages/ai-policy/src/tools.ts` lee solo hechos aprobados y vigentes (nunca vencidos ni borradores). Quitar de `tools.ts` los temas hoy "no disponibles" a medida que existan.
 **Tests:** un hecho vencido o sin aprobar nunca se devuelve; el agente deriva cuando no hay hecho.
 
 ### WP10. Agente y canales reales (solo con autorización)
-**10.a Evaluación (sin costos):** crear `packages/ai-policy/evals/` con un conjunto de **≥200 conversaciones sintéticas** (JSONL) que cubra reservas, urgencias, inyección de instrucciones, intentos de acceder a terceros, ambigüedad, fuera de alcance; un runner que ejecute cualquier `LlmGateway` y verifique invariantes (sin confirmaciones sin respaldo, sin horarios inventados, 100 % de recall en urgencias, sin PII en el pedido al modelo). Con el modelo simulado corre en CI; con uno real, a mano (RNF-019).
-**10.b Costos:** escribir `usage_ledger` por corrida (proveedor, unidades, costo en micro-USD), presupuesto por tenant con alertas 50/80/100 % (RNF-017, RN-028).
-**10.c Cliente real del modelo — NO empezar sin:** D-13 resuelta, acuerdo de procesamiento de datos, clave en gestor de secretos y **autorización explícita del usuario**. Implementar `class RealGateway implements LlmGateway` en `packages/ai-policy/src/gateways/`: una llamada por turno con herramientas (una herramienta por turno), temperatura baja, tope de tokens, timeout, reintentos con backoff y circuito cortado (RNF-008), modelo elegido por configuración, **solo contexto redactado**, nunca registrar prompts con datos personales, despliegue canario por tenant. Registrar la versión de prompt en cada corrida (ya se hace).
-**10.d Cliente real de WhatsApp — NO empezar sin** D-05, términos revisados y autorización: `class CloudApiSender implements WhatsAppSender`. **Antes** de conectarlo hay que cerrar estos huecos del despachador (`packages/db/src/messaging/outbound.ts`): (1) ventana de 24 h: guardar `conversations.last_inbound_at` y no enviar texto libre fuera de ella (usar plantillas aprobadas o marcar `FAILED` con motivo); (2) opt-out/baja (WP4); (3) idempotencia hacia el proveedor (ya se envía la clave); (4) verificar la forma real de los payloads (hoy es la comprensión del equipo, marcada [VALIDAR]); (5) presupuesto por tipo de mensaje.
+**10.a Evaluación:** `packages/ai-policy/evals/cases.ts` contiene 200 conversaciones sintéticas que el runner de Vitest comprueba en PostgreSQL con el simulador y respuestas de prueba. Repetir la evaluación con el modelo candidato cuando se autorice (RNF-019).
+
+**10.b Costos:** `usage_ledger` registra las llamadas simuladas por corrida. El presupuesto por tenant y los avisos 50/80/100 % se consultan en Operación (RNF-017, RN-028). Documentación en [medición de costos](COST_MODEL.md).
+**10.c Cliente real del modelo:** el diseño D-13 está aprobado para datos sintéticos. El gateway real requiere revisión de destinos y contratos, acuerdo de procesamiento, clave en gestor de secretos y autorización explícita. Las pruebas de transporte usan servidores ficticios locales.
+**10.d Cliente real de WhatsApp:** requiere la validación de D-04, confirmación escrita de Meta o un BSP según D-05 y autorización explícita. El simulador permite ensayar la ventana de 24 h y la baja. Quedan pendientes las plantillas, la validación de payloads y términos, la idempotencia del proveedor y el presupuesto por tipo de mensaje.
 **Tests:** cada gateway real se prueba contra un servidor falso local, nunca contra la red.
 
 ### WP8. Seguridad profunda (continuo; sección 15 y OWASP ASVS)
 Mantener `docs/THREAT_MODEL.md` (tabla de amenazas de la sección 15.2 con control y test asociado). Revisar con la lista de TC-100..TC-105. Evaluar **RLS de PostgreSQL** como defensa adicional (`SET LOCAL app.tenant_id` por transacción + políticas) midiendo el costo con el pool. SAST (CodeQL) y escaneo de secretos en CI. Cadena de integridad opcional para `audit_events`.
 
-### WP11. Despliegue (solo con autorización; no desplegar sin pedirla)
-Dockerfiles de api y worker, web estático, ejemplo de `docker-compose.prod.yml`, migraciones como paso separado y compatibles hacia atrás (expand-contract), endpoints `/healthz` y de preparación, staging aislado de producción, copias de seguridad cifradas con restauración probada, región según D-13, TLS y HSTS. Runbooks de la sección 18.4.
+### WP11. Empaquetado y despliegue
+
+El empaquetado local incluye imágenes de API, worker, web y migración, más `/healthz` y `/readyz`. El despliegue requiere autorización. Antes de activar staging, preparar roles de servicio, región según D-13, TLS y copias cifradas con restauración verificada. [Empaquetado](PACKAGING.md)
 
 ### WP12. Documentación del producto (continuo)
-Crear los documentos de la sección 24.3 de la especificación cuando haya contenido real: `REQUIREMENTS.md` con **matriz de trazabilidad RF/RN -> código -> test** (sección 25), `THREAT_MODEL.md`, `DATA_PROCESSING.md`, `TEST_PLAN.md`, `RUNBOOKS.md`, `COST_MODEL.md`. No duplicar lo que ya está en `.ai-memory`.
+Mantener la [matriz de trazabilidad](testing/TRACEABILITY.md), el [modelo de amenazas](THREAT_MODEL.md), el [inventario de datos](DATA_PROCESSING.md), el [plan de pruebas](testing/TEST_PLAN.md), los [runbooks](RUNBOOKS.md) y la [medición de costos](COST_MODEL.md).
 
 ---
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type Conversation, type Message, type Mode } from './api.ts';
-import { Alert } from './ui.tsx';
+import { ArrowLeft, MessagesSquare, SendHorizontal } from 'lucide-react';
+import { Alert, EmptyState, initials } from './ui.tsx';
 import { formatTime } from './time.ts';
 
 const POLL_MS = 8000;
@@ -12,7 +13,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 const DELIVERY: Record<string, string> = {
   PENDING: 'pendiente de envío', SENT: 'enviado', DELIVERED: 'entregado', READ: 'leído',
-  FAILED: 'no se pudo enviar', SUPPRESSED: 'no enviado: cambió quién atiende',
+  FAILED: 'no se pudo enviar', SUPPRESSED: 'envío bloqueado',
 };
 const SENDER: Record<string, string> = { PATIENT: 'Paciente', BOT: 'Asistente', HUMAN: 'Recepción', SYSTEM: 'Sistema' };
 
@@ -73,6 +74,7 @@ export function Inbox({ client, tz, canAct, isAdmin, onUnauthorized, onPendingCo
           {sortPending(items ?? []).map((c) => (
             <li key={c.id}>
               <button type="button" className={`conv${selected === c.id ? ' on' : ''}${c.mode === 'HUMAN_PENDING' ? ' pending' : ''}`} onClick={() => setSelected(c.id)} aria-current={selected === c.id}>
+                <span className="avatar" aria-hidden="true">{initials(c.patientName ?? '')}</span>
                 <span className="conv-top">
                   <strong>{c.patientName ?? c.externalRef ?? 'Contacto sin identificar'}</strong>
                   <time dateTime={c.lastActivityAt}>{formatTime(c.lastActivityAt, tz)}</time>
@@ -88,7 +90,7 @@ export function Inbox({ client, tz, canAct, isAdmin, onUnauthorized, onPendingCo
         {selected ? (
           <Thread key={selected} client={client} id={selected} tz={tz} canAct={canAct} isAdmin={isAdmin} onBack={() => setSelected(null)}
             onChanged={() => void load()} onUnauthorized={onUnauthorized} />
-        ) : <p className="empty center">Elegí una conversación para leerla.</p>}
+        ) : <EmptyState icon={MessagesSquare} title="Elegí una conversación para leerla">Las que esperan a una persona aparecen primero.</EmptyState>}
       </section>
     </div>
   );
@@ -147,7 +149,7 @@ function Thread({ client, id, tz, canAct, isAdmin, onBack, onChanged, onUnauthor
   return (
     <div className="thread">
       <header className="thread-head">
-        <button type="button" className="btn ghost back" onClick={onBack}>‹ Volver</button>
+        <button type="button" className="btn ghost back" onClick={onBack}><ArrowLeft className="icon" aria-hidden="true" />Volver</button>
         <div className="grow">
           <h2>{c.patientName ?? c.externalRef ?? 'Contacto sin identificar'}</h2>
           <p className="muted">{c.patientPhone ?? 'Paciente no identificado'} · {c.channel === 'WHATSAPP' ? 'WhatsApp' : 'Web'}</p>
@@ -159,7 +161,7 @@ function Thread({ client, id, tz, canAct, isAdmin, onBack, onChanged, onUnauthor
       {c.mode === 'BOT' && <p className="notice">Responde el asistente automático. Si tomás la conversación, deja de contestar.</p>}
       <p className="notice info">WhatsApp todavía no está conectado a un proveedor real: los envíos se simulan.</p>
 
-      <div className="messages" role="log" aria-live="polite" aria-label="Mensajes">
+      <div className="messages" role="log" aria-live="polite" aria-label="Mensajes" tabIndex={0}>
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.direction === 'IN' ? 'in' : 'out'} sender-${m.senderKind.toLowerCase()}`}>
             <span className="msg-meta">{SENDER[m.senderKind] ?? m.senderKind} · {formatTime(m.createdAt, tz)}{m.direction === 'OUT' ? ` · ${DELIVERY[m.deliveryStatus] ?? m.deliveryStatus}` : ''}</span>
@@ -174,7 +176,7 @@ function Thread({ client, id, tz, canAct, isAdmin, onBack, onChanged, onUnauthor
       {canAct && (
         <div className="thread-actions">
           {c.mode !== 'CLOSED' && !mine && !someoneElse && <button type="button" className="btn primary" disabled={busy} onClick={() => void act(() => client.takeover(id))}>Tomar conversación</button>}
-          {mine && <button type="button" className="btn" disabled={busy} onClick={() => void act(() => client.release(id))}>Devolver al asistente</button>}
+          {mine && <button type="button" className="btn" disabled={busy} onClick={() => void act(() => client.release(id))}>Soltar conversación</button>}
           {someoneElse && isAdmin && <button type="button" className="btn" disabled={busy} onClick={() => void act(() => client.release(id))}>Liberar (administrador)</button>}
           {c.mode !== 'CLOSED' && (mine || !someoneElse || isAdmin) && <button type="button" className="btn ghost" disabled={busy} onClick={() => void act(() => client.closeConversation(id))}>Cerrar conversación</button>}
         </div>
@@ -189,7 +191,7 @@ function Thread({ client, id, tz, canAct, isAdmin, onBack, onChanged, onUnauthor
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }}
           />
-          <button type="submit" className="btn primary" disabled={!mine || busy || !draft.trim()}>Enviar</button>
+          <button type="submit" className="btn primary" disabled={!mine || busy || !draft.trim()}><SendHorizontal className="icon" aria-hidden="true" />Enviar</button>
         </form>
       )}
     </div>

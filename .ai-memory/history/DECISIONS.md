@@ -1,5 +1,17 @@
 # Decisions (append-only ADRs)
 
+## D-20261123-11 WP0 tooling (implemented, T-20261123-008)
+Node 24; minimal typed ESLint for floating promises and equality (nullish equality allowed); optional Prettier by explicit path. No bulk reformatting or applied migration edits. CI uses two test-file workers to fit PostgreSQL's default connection budget without reducing within-file concurrency. Main quality and nightly stress run in isolated jobs. Production audit fails at high severity; Zod upgraded to 4.6.7 rather than bypassing its finding. Six existing development-tool audit findings remain pending Vite/Vitest major upgrades. Hosted pipeline execution is NOT_RUN.
+
+## D-20261123-12 Identity provider (PROPOSED, awaiting user choice)
+User requested comparison before choosing (P-20261123-009). Supabase Auth + TOTP recommended for existing local memberships/RBAC; Clerk is an alternative for ready-made UI, Auth0 for enterprise identity requirements. See docs/IDENTITY_PROVIDER_COMPARISON.md for current primary sources, costs and HttpOnly session integration tradeoffs. No provider selected, no real service activated; D-13 remains open.
+
+## D-20261123-13 Managed identity and local rollout (accepted provider, verified locally)
+Supersedes previous proposed provider choice. User selected Supabase Auth + TOTP (P-20261123-012). Local memberships remain authoritative and each request validates active user/tenant/membership and session epoch. Staff browser SDK keeps tokens in memory only during login and drops the provider session after getting the HttpOnly TurnoFlow cookie. Provision initial owner via operator CLI and invite verified provider accounts using manual one-use links for now. Support grants pending, so support cannot access tenant data.
+
+## D-20261123-14 Conservative local operation (implemented)
+Retain existing role scope: owner/admin manage settings and operational controls. Reception may record attendance and privacy requests, with no new permission to change rules. Closing attendance waits through occupied_until to avoid reopening schedule capacity early. Privacy review records workflow without executing export or erasure; the documented seven-day purge concerns only processed webhook payloads. Keep original migrations 001–004 unchanged.
+
 ## D-20261123-01 Scope filter: P0 only (user directive)
 P1/P2 (payments, coverage matrix, Google Calendar, audio, advanced waitlist) are not implemented and have no tables, except where P0 text references them.
 
@@ -33,3 +45,19 @@ The webhook only verifies the HMAC over the raw bytes, persists events and ACKs;
 
 ## D-20261123-10 AI agent
 Full rationale in docs/adr/0002-ai-agent.md. Key points: the model proposes and the backend decides; strict allowlisted tools; slots are opaque references shown to the patient; confirmation needs an explicit yes in a later message; transactional facts are composed by code; urgency/human-request/NO are deterministic and never reach the model; cancel and reschedule are never done by the assistant until D-06; unregistered numbers and topics without an approved source escalate; per-clinic feature flag OFF by default; no real model until D-05/D-13/legal. Prompt version is recorded on every run (agent-2026-11-23.1). Known gaps: single-turn mock cannot judge real NLU quality; if a person takes over after a confirm executed but before the reply is written, the run is marked DISCARDED_AFTER_ACTION and the patient is not told (visible in agenda/audit); no per-tenant token/cost ledger for real providers yet.
+
+## D-20261123-11 Local P0 operations and support
+
+Delivery policy defaults to mock. The optional window uses signed inbound timestamps and PostgreSQL time. Unknown/expired window suppresses free-form delivery and opt-out suppresses automated sends. Actual consent, templates and provider policy require separate approval. Support is preprovisioned, with owner-granted 5–60 minute active access, verified MFA and aggregate-only diagnostics. Budget thresholds are recorded as operational alerts; mock calls incur zero provider cost. Correlation IDs accept UUIDs only and worker logs exclude message content and provider identifiers.
+
+## D-03, D-04, D-05, D-06, D-10, D-12 y D-13 — Aprobación de diseño (2026-11-24)
+
+Fuente: P-20261124-002. Alcance aprobado: diseño y validación con datos sintéticos. Para producción con pacientes reales, un profesional argentino en protección de datos debe revisar D-03, D-04, D-10 y D-13.
+
+- **D-03:** la clínica es responsable de los datos y TurnoFlow trata datos por su cuenta. Antes del piloto se redacta o revisa el contrato tipo y se consulta si corresponde inscripción de bases ante la AAIP.
+- **D-04:** responder dentro de la conversación iniciada por el paciente. Exigir autorización expresa registrada para mensajes iniciados por la clínica y aplicar la baja de inmediato. Los recordatorios siguen en P1.
+- **D-05:** piloto condicionado a confirmación escrita de Meta o un BSP oficial. Se mantiene el simulador y se requiere autorización separada para conectar WhatsApp real.
+- **D-06:** recepción verifica la titularidad y ejecuta el cambio. El agente deriva siempre. La reprogramación sigue en P1.
+- **D-10:** 30 días para chats administrativos desde su última actividad y 7 para payloads técnicos procesados. Audios fuera de P0. Turnos y registros de agenda quedan fuera de ese plazo. Antes de activar la purga se revisan excepciones, historia clínica y respaldos.
+- **D-12:** cada sede define su horario y verifica el teléfono de guardia. El agente deriva las urgencias y las consultas fuera de horario con información operativa, sin indicaciones médicas ni promesas de atención.
+- **D-13:** base y respaldos en Argentina como objetivo de producción. Sandbox con datos sintéticos en cualquier región. El tratamiento externo de datos reales exige documentar destinos y subencargados y validar el mecanismo de transferencia con asesoría.

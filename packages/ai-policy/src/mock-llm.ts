@@ -34,6 +34,7 @@ export class RuleBasedMockLlm implements LlmGateway {
     if (c.pending && isAffirmative(userText)) return call('confirmAppointment', {});
     const pick = /^(el |la |opcion |numero )?([1-6])\b/.exec(t);
     if (pick && c.offers.length > 0) return call('createHold', { slotRef: `s${pick[2]}` });
+    if (/\b(direccion|ubicacion|donde queda|donde quedan)\b/.test(t)) return call('getApprovedPolicy', { topic: 'direccion' });
     if (/\b(horario|horarios|atienden|abren|cierran|hora de atencion)\b/.test(t)) return call('getApprovedPolicy', { topic: 'horarios' });
     if (/\b(practicas|servicios|tratamientos|que hacen)\b/.test(t)) return call('getApprovedPolicy', { topic: 'practicas' });
     if (/\b(turno|reservar|reserva|agendar|agenda|cita|consulta|limpieza|control|ortodoncia)\b/.test(t)) {
@@ -44,7 +45,7 @@ export class RuleBasedMockLlm implements LlmGateway {
       const { from, to } = dates(t, c.today);
       return call('searchAvailability', { service, dateFrom: from, dateTo: to });
     }
-    if (/^(hola|buen dia|buenas|buenos dias|buenas tardes|buenas noches)\b/.test(t)) {
+    if (/^(hola|buen dia|buenas|buenos dias|buenas tardes|buenas noches)[\s,.!¡]*$/.test(t)) {
       return text(`Hola, soy el asistente virtual de ${c.clinicName}. Puedo ayudarte a reservar un turno o contarte horarios y prácticas. ¿Qué necesitás?`);
     }
     return call('handoffToHuman', { reason: 'Consulta fuera del alcance del asistente' });

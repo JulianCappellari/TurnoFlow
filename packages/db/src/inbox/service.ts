@@ -4,6 +4,7 @@ import { audit, type Ctx } from '../scheduling/service.ts';
 import { isUuid, one, pgCode, rows, withTx } from '../tx.ts';
 
 const MAX_BODY = 4000;
+const PAUSE_REASON = 'Asistente pausado';
 
 interface ConvRow {
   id: string; clinic_id: string; patient_id: string | null; channel: string; external_ref: string | null;
@@ -66,29 +67,34 @@ export class InboxService {
     return { id: existing!.id, created: false };
   }
 
-  /** Stores a patient message. Duplicate provider ids are ignored (RF-017). A closed conversation is reopened for the bot. */
-  async recordInbound(ctx: Ctx, input: { conversationId: string; providerMessageId?: string; body: string }): Promise<{ messageId: string | null; duplicate: boolean; version: number }> {
+  /** Stores a patient message and routes a paused clinic to reception. Duplicates leave conversation state intact. */
+  async recordInbound(ctx: Ctx, input: { conversationId: string; providerMessageId?: string; receivedAt?: Date; body: string }): Promise<{ messageId: string | null; duplicate: boolean; version: number }> {
     const body = cleanBody(input.body);
     return withTx(this.pool, async (c) => {
       let conv = await this.lock(c, ctx, input.conversationId);
-      if (conv.mode === 'CLOSED') {
-        const version = await this.setMode(c, ctx, conv, 'BOT', null, null);
-        conv = { ...conv, mode: 'BOT', version };
-      }
       const ins = await c.query<{ id: string }>(
         `INSERT INTO messages (tenant_id, conversation_id, provider_message_id, direction, sender_kind, body, delivery_status, conversation_version)
          VALUES ($1,$2,$3,'IN','PATIENT',$4,'DELIVERED',$5) ON CONFLICT (tenant_id, provider_message_id) WHERE provider_message_id IS NOT NULL DO NOTHING RETURNING id`,
         [ctx.tenantId, conv.id, input.providerMessageId ?? null, body, conv.version]);
       if (!ins.rows[0]) return { messageId: null, duplicate: true, version: conv.version };
-      await c.query('UPDATE conversations SET last_activity_at = now() WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.id]);
+      const flag = await one<{ agent_enabled: boolean; agent_paused: boolean }>(c,
+        'SELECT agent_enabled, agent_paused FROM clinics WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.clinic_id]);
+      if (conv.mode === 'CLOSED' || (conv.mode === 'BOT' && flag?.agent_paused)) {
+        const mode = flag?.agent_paused ? 'HUMAN_PENDING' : 'BOT';
+        const version = await this.setMode(c, ctx, conv, mode, null, flag?.agent_paused ? PAUSE_REASON : null);
+        conv = { ...conv, mode, version };
+        await c.query('UPDATE messages SET conversation_version = $3 WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, ins.rows[0].id, version]);
+      }
+      await c.query(`UPDATE conversations SET last_activity_at = now(), last_inbound_at = GREATEST(last_inbound_at, $3::timestamptz)
+        WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, conv.id, input.receivedAt ?? null]);
       // Hand the message to the AI agent through the outbox, in the same transaction, only when the clinic enabled it
       // and a person is not already handling the conversation (RN-022).
       if (conv.mode === 'BOT') {
-        const flag = await one<{ agent_enabled: boolean }>(c, 'SELECT agent_enabled FROM clinics WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.clinic_id]);
         if (flag?.agent_enabled) {
           await c.query(
-            `INSERT INTO outbox_events (tenant_id, aggregate_type, aggregate_id, type, payload_min) VALUES ($1,'message',$2,'agent.inbound',$3)`,
-            [ctx.tenantId, ins.rows[0].id, JSON.stringify({ conversationId: conv.id })]);
+            `INSERT INTO outbox_events (tenant_id, aggregate_type, aggregate_id, type, payload_min, correlation_id)
+              VALUES ($1,'message',$2,'agent.inbound',$3,COALESCE($4::uuid,gen_random_uuid()))`,
+            [ctx.tenantId, ins.rows[0].id, JSON.stringify({ conversationId: conv.id }), isUuid(ctx.correlationId) ? ctx.correlationId : null]);
         }
       }
       return { messageId: ins.rows[0].id, duplicate: false, version: conv.version };
@@ -110,12 +116,26 @@ export class InboxService {
         `INSERT INTO messages (tenant_id, conversation_id, direction, sender_kind, body, conversation_version)
          VALUES ($1,$2,'OUT','BOT',$3,$4) RETURNING id`, [ctx.tenantId, conv.id, body, conv.version]);
       await c.query('UPDATE conversations SET last_activity_at = now() WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.id]);
-      await outboxSend(c, ctx.tenantId, ins.rows[0]!.id);
+      await outboxSend(c, ctx, ins.rows[0]!.id);
       return { messageId: ins.rows[0]!.id };
     });
   }
 
   // ---------------------------------------------------------------- handoff (RF-020..022, UC-04, RN-022)
+
+  /** A policy notice and its handoff become visible together. A takeover still invalidates the notification. */
+  async escalateWithNotice(ctx: Ctx, input: { conversationId: string; expectedVersion: number; body: string; reason: string }): Promise<void> {
+    const body = cleanBody(input.body);
+    await withTx(this.pool, async (c) => {
+      const conv = await this.lock(c, ctx, input.conversationId);
+      if (conv.mode !== 'BOT' || conv.version !== input.expectedVersion) throw new DomainError('CONFLICT', 'The conversation is no longer handled by the bot');
+      const version = await this.setMode(c, ctx, conv, 'HUMAN_PENDING', null, input.reason.slice(0, 200));
+      const { id } = (await one<{ id: string }>(c, `INSERT INTO messages (tenant_id, conversation_id, direction, sender_kind, body, conversation_version)
+        VALUES ($1,$2,'OUT','BOT',$3,$4) RETURNING id`, [ctx.tenantId, conv.id, body, version]))!;
+      await outboxSend(c, ctx, id, true);
+      await audit(c, ctx, { action: 'conversation.escalated', objectType: 'conversation', objectId: conv.id });
+    });
+  }
 
   /** Bot or policy asks for a person: urgency, low confidence, patient request, tool failure (RF-021). */
   async requestHuman(ctx: Ctx, input: { conversationId: string; reason: string }): Promise<ConversationState> {
@@ -123,7 +143,7 @@ export class InboxService {
       const conv = await this.lock(c, ctx, input.conversationId);
       if (conv.mode === 'HUMAN_PENDING' || conv.mode === 'HUMAN_ACTIVE') return state(conv);
       const version = await this.setMode(c, ctx, conv, 'HUMAN_PENDING', null, input.reason.slice(0, 200));
-      await audit(c, ctx, { action: 'conversation.escalated', objectType: 'conversation', objectId: conv.id, reason: input.reason.slice(0, 200) });
+      await audit(c, ctx, { action: 'conversation.escalated', objectType: 'conversation', objectId: conv.id });
       return { id: conv.id, mode: 'HUMAN_PENDING', version, assignedTo: null };
     });
   }
@@ -151,9 +171,13 @@ export class InboxService {
       if (conv.mode === 'HUMAN_ACTIVE' && conv.assigned_to !== userRef(ctx) && !input.override) {
         throw new DomainError('FORBIDDEN', 'Only the assigned person can release this conversation');
       }
-      const version = await this.setMode(c, ctx, conv, 'BOT', null, null);
+      const clinic = await one<{ agent_paused: boolean }>(c, 'SELECT agent_paused FROM clinics WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.clinic_id]);
+      const mode = clinic?.agent_paused ? 'HUMAN_PENDING' : 'BOT';
+      if (conv.mode === mode) return state(conv);
+      if (conv.mode === 'CLOSED') throw new DomainError('INVALID_TRANSITION', 'La conversación ya está cerrada.');
+      const version = await this.setMode(c, ctx, conv, mode, null, clinic?.agent_paused ? PAUSE_REASON : null);
       await audit(c, ctx, { action: 'conversation.released', objectType: 'conversation', objectId: conv.id, metadata: { override: !!input.override } });
-      return { id: conv.id, mode: 'BOT', version, assignedTo: null };
+      return { id: conv.id, mode, version, assignedTo: null };
     });
   }
 
@@ -182,7 +206,7 @@ export class InboxService {
         `INSERT INTO messages (tenant_id, conversation_id, direction, sender_kind, body, conversation_version)
          VALUES ($1,$2,'OUT','HUMAN',$3,$4) RETURNING id`, [ctx.tenantId, conv.id, body, conv.version]);
       await c.query('UPDATE conversations SET last_activity_at = now() WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, conv.id]);
-      await outboxSend(c, ctx.tenantId, ins.rows[0]!.id);
+      await outboxSend(c, ctx, ins.rows[0]!.id);
       await audit(c, ctx, { action: 'message.human_sent', objectType: 'message', objectId: ins.rows[0]!.id }); // no body in the trail
       return { messageId: ins.rows[0]!.id };
     });
@@ -238,10 +262,11 @@ export class InboxService {
 const state = (c: ConvRow): ConversationState => ({ id: c.id, mode: c.mode, version: c.version, assignedTo: c.assigned_to });
 
 /** Delivery is the worker's job (WhatsApp is not wired yet); the outbox row is what makes it reliable (spec 14.4). */
-async function outboxSend(c: PoolClient, tenantId: string, messageId: string): Promise<void> {
+async function outboxSend(c: PoolClient, ctx: Ctx, messageId: string, handoffNotice = false): Promise<void> {
   await c.query(
-    `INSERT INTO outbox_events (tenant_id, aggregate_type, aggregate_id, type, payload_min) VALUES ($1,'message',$2,'message.send_requested',$3)`,
-    [tenantId, messageId, JSON.stringify({ id: messageId })]);
+    `INSERT INTO outbox_events (tenant_id, aggregate_type, aggregate_id, type, payload_min, correlation_id)
+      VALUES ($1,'message',$2,'message.send_requested',$3,COALESCE($4::uuid,gen_random_uuid()))`,
+    [ctx.tenantId, messageId, JSON.stringify({ id: messageId, ...(handoffNotice ? { handoffNotice: true } : {}) }), isUuid(ctx.correlationId) ? ctx.correlationId : null]);
 }
 
 void pgCode;

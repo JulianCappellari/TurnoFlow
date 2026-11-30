@@ -1,0 +1,11 @@
+{
+  "name": "TurnoFlow · Recepción",
+  "short_name": "TurnoFlow",
+  "lang": "es-AR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f2f2f",
+  "theme_color": "#0f2f2f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

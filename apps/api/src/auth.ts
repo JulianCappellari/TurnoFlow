@@ -3,13 +3,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const ROLES = ['owner', 'admin_clinic', 'receptionist', 'practitioner', 'support_limited'] as const;
 export type Role = (typeof ROLES)[number];
 
-export const PERMISSIONS = ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover'] as const;
+export const PERMISSIONS = ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover', 'clinic.manage'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 /** RF-004: deny by default. A role only has what is listed here. */
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
-  owner: ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover'],
-  admin_clinic: ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover'],
+  owner: ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover', 'clinic.manage'],
+  admin_clinic: ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover', 'clinic.manage'],
   receptionist: ['schedule.read', 'appointment.create', 'appointment.cancel', 'appointment.read', 'patient.read', 'patient.write', 'inbox.read', 'inbox.takeover'],
   practitioner: ['schedule.read'],
   support_limited: [], // no access to appointment data by default (US-003)

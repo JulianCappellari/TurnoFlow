@@ -1,4 +1,4 @@
-import type { ConversationMode } from '@turnoflow/domain';
+import type { ConversationMode, WeeklyRule } from '@turnoflow/domain';
 import type { Pool, PoolClient } from 'pg';
 import { isUuid, one, rows } from '../tx.ts';
 
@@ -6,7 +6,9 @@ import { isUuid, one, rows } from '../tx.ts';
 export interface AgentConversation {
   id: string; clinicId: string; patientId: string | null; mode: ConversationMode; version: number;
   agentState: Record<string, unknown>;
-  clinic: { name: string; timezone: string; agentEnabled: boolean; cancellationNoticeMin: number; bookingMinNoticeMin: number };
+  databaseNow: Date;
+  clinic: { name: string; timezone: string; agentEnabled: boolean; cancellationNoticeMin: number; bookingMinNoticeMin: number;
+    receptionHours: WeeklyRule[] | null; verifiedEmergencyPhone: string | null };
 }
 export interface AgentMessage { id: string; direction: 'IN' | 'OUT'; senderKind: string; body: string; createdAt: Date }
 
@@ -15,14 +17,20 @@ export async function getConversationForAgent(pool: Pool, tenantId: string, conv
   const r = await one<{
     id: string; clinic_id: string; patient_id: string | null; mode: ConversationMode; version: number; agent_state: Record<string, unknown>;
     name: string; timezone: string; agent_enabled: boolean; cancellation_notice_min: number; booking_min_notice_min: number;
+    database_now: Date; reception_hours: WeeklyRule[] | null; verified_emergency_phone: string | null;
   }>(pool,
-    `SELECT c.id, c.clinic_id, c.patient_id, c.mode, c.version, c.agent_state, k.name, k.timezone, k.agent_enabled, k.cancellation_notice_min, k.booking_min_notice_min
-       FROM conversations c JOIN clinics k ON k.tenant_id = c.tenant_id AND k.id = c.clinic_id
+    `SELECT c.id, c.clinic_id, c.patient_id, c.mode, c.version, c.agent_state, k.name, k.timezone, k.agent_enabled,
+            k.cancellation_notice_min, k.booking_min_notice_min, now() AS database_now, k.reception_hours,
+            CASE WHEN k.emergency_phone_verified_at IS NOT NULL THEN k.emergency_phone END AS verified_emergency_phone
+       FROM conversations c JOIN clinics k ON k.tenant_id = c.tenant_id AND k.id = c.clinic_id AND k.status = 'ACTIVE'
+       JOIN tenants t ON t.id = c.tenant_id AND t.status = 'ACTIVE'
       WHERE c.tenant_id = $1 AND c.id = $2`, [tenantId, conversationId]);
   if (!r) return null;
   return {
     id: r.id, clinicId: r.clinic_id, patientId: r.patient_id, mode: r.mode, version: r.version, agentState: r.agent_state ?? {},
-    clinic: { name: r.name, timezone: r.timezone, agentEnabled: r.agent_enabled, cancellationNoticeMin: r.cancellation_notice_min, bookingMinNoticeMin: r.booking_min_notice_min },
+    databaseNow: r.database_now,
+    clinic: { name: r.name, timezone: r.timezone, agentEnabled: r.agent_enabled, cancellationNoticeMin: r.cancellation_notice_min,
+      bookingMinNoticeMin: r.booking_min_notice_min, receptionHours: r.reception_hours, verifiedEmergencyPhone: r.verified_emergency_phone },
   };
 }
 
@@ -56,10 +64,17 @@ export async function startRun(pool: Pool, input: { tenantId: string; conversati
   return r.rows[0]?.id ?? null;
 }
 
-export async function finishRun(pool: Pool, runId: string, r: { status: 'DONE' | 'SKIPPED' | 'FAILED'; outcome: string; llmCalls: number; toolCalls: number }): Promise<void> {
+export async function finishRun(pool: Pool, tenantId: string, runId: string, r: {
+  status: 'DONE' | 'SKIPPED' | 'FAILED'; outcome: string; llmCalls: number; toolCalls: number; meterMock?: boolean;
+}): Promise<void> {
   await pool.query(
-    `UPDATE agent_runs SET status = $2, outcome = $3, llm_calls = $4, tool_calls = $5, finished_at = now() WHERE id = $1`,
-    [runId, r.status, r.outcome.slice(0, 60), r.llmCalls, r.toolCalls]);
+    `WITH finished AS (
+       UPDATE agent_runs SET status = $3, outcome = $4, llm_calls = $5, tool_calls = $6, finished_at = now()
+       WHERE tenant_id = $1 AND id = $2 AND status = 'RUNNING' RETURNING tenant_id, id, llm_calls, created_at
+     ) INSERT INTO usage_ledger (tenant_id, agent_run_id, provider, units, cost_usd_micros, period)
+       SELECT tenant_id, id, 'mock', llm_calls, 0, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM')
+       FROM finished WHERE $7 AND llm_calls > 0 ON CONFLICT DO NOTHING`,
+    [tenantId, runId, r.status, r.outcome.slice(0, 60), r.llmCalls, r.toolCalls, r.meterMock ?? false]);
 }
 
 export async function saveAgentState(pool: Pool, tenantId: string, conversationId: string, state: unknown): Promise<void> {
@@ -89,11 +104,11 @@ export async function tryLockConversation(pool: Pool, tenantId: string, conversa
 
 /** Claims `agent.inbound` jobs from the outbox (same visibility-timeout pattern as the other queues). */
 export async function claimAgentJobs(pool: Pool, opts: { limit?: number; now?: Date; tenantId?: string } = {}) {
-  return rows<{ id: string; tenant_id: string; aggregate_id: string; payload_min: { conversationId?: string }; attempts: number }>(pool,
+  return rows<{ id: string; tenant_id: string; aggregate_id: string; payload_min: { conversationId?: string }; attempts: number; correlation_id: string }>(pool,
     `UPDATE outbox_events SET attempts = attempts + 1, next_attempt_at = COALESCE($1::timestamptz, now()) + interval '60 seconds'
       WHERE id IN (SELECT id FROM outbox_events WHERE type = 'agent.inbound' AND dispatched_at IS NULL AND next_attempt_at <= COALESCE($1::timestamptz, now())
                     AND ($3::uuid IS NULL OR tenant_id = $3) ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING id, tenant_id, aggregate_id, payload_min, attempts`, [opts.now ?? null, opts.limit ?? 10, opts.tenantId ?? null]);
+      RETURNING id, tenant_id, aggregate_id, payload_min, attempts, correlation_id`, [opts.now ?? null, opts.limit ?? 10, opts.tenantId ?? null]);
 }
 
 export async function completeAgentJob(pool: Pool, id: string, error?: string): Promise<void> {

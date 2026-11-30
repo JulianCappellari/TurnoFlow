@@ -1,6 +1,8 @@
 /** Stable, machine-readable error codes. `status` is the HTTP mapping used by the API layer (spec §12). */
 export const ERROR_STATUS = {
   VALIDATION: 422,
+  UNAUTHENTICATED: 401,
+  RATE_LIMITED: 429,
   NOT_FOUND: 404,
   FORBIDDEN: 403,
   INVALID_TOKEN: 403,

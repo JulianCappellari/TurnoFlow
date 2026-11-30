@@ -1,5 +1,5 @@
 import { DomainError, isDomainError } from '@turnoflow/domain';
-import { DirectoryService, InboxService, SchedulingService, weeklyHours, type AgentConversation, type Catalog, type Ctx } from '@turnoflow/db';
+import { approvedAddress, DirectoryService, InboxService, SchedulingService, weeklyHours, type AgentConversation, type Catalog, type Ctx } from '@turnoflow/db';
 import { DateTime } from 'luxon';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -7,7 +7,7 @@ import { isAffirmative, normalize } from './guards.ts';
 import { TOOL_NAMES, type AgentPolicy, type AgentState, type Offer, type ToolName, type ToolSpec } from './types.ts';
 
 export const TOOL_SPECS: ToolSpec[] = [
-  { name: 'getApprovedPolicy', description: 'Approved clinic facts. Topics: horarios, practicas. Anything else is not available: hand off instead of guessing.' },
+  { name: 'getApprovedPolicy', description: 'Approved clinic facts. Topics: horarios, practicas, direccion. Hand off when no approved fact is available.' },
   { name: 'searchAvailability', description: 'Looks up REAL free slots for a practice between two dates (YYYY-MM-DD, max 14 days). Returns opaque slot references.' },
   { name: 'createHold', description: 'Temporarily holds one slot the patient chose, by the reference returned from searchAvailability. Never invent references.' },
   { name: 'confirmAppointment', description: 'Confirms the held slot. Only succeeds after the patient explicitly answered yes to the question asked for that slot.' },
@@ -95,9 +95,13 @@ async function getApprovedPolicy(env: ToolEnv, a: z.infer<typeof SCHEMAS.getAppr
     }
     if (byProf.size === 0) return { ok: true, data: { available: false, text: 'No hay horarios cargados.' } };
     const text = [...byProf].map(([p, l]) => `${p}: ${l.join(', ')}`).join('. ').slice(0, 700);
-    return { ok: true, data: { available: true, text } };
+    return { ok: true, reply: `Horarios de atención: ${text}.` };
   }
-  // Coverage, prices, address and cancellation policy have no approved, versioned source yet (RN-006, RF-025): never improvise.
+  if (a.topic === 'direccion') {
+    const address = await approvedAddress(env.pool, env.ctx.tenantId, env.conv.clinicId, env.now);
+    if (address) return { ok: true, reply: `La dirección de la sede es ${address}.` };
+  }
+  // Coverage, prices and cancellation policy have no approved source: never improvise.
   return { ok: true, data: { available: false, text: 'No tengo información aprobada sobre ese tema.' } };
 }
 

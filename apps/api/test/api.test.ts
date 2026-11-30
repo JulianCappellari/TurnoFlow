@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import { Pool } from 'pg';
 import { InboxService } from '@turnoflow/db';
 import { NOW, createWorld, makePool, type World } from '../../../packages/db/test/fixtures.ts';
+import { baseUrl } from '../../../packages/db/test/global-setup.ts';
 import { buildApp, signSessionToken, type Role } from '../src/index.ts';
 
 const SECRET = 'test-secret-test-secret-test-secret-123';
@@ -147,20 +148,53 @@ describe('TC-020 over HTTP: 100 concurrent requests for one slot', () => {
 });
 
 describe('platform behaviour', () => {
+  it('distinguishes liveness from a usable database without exposing connection details', async () => {
+    const ready = await app.inject({ url: '/readyz' });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toEqual({ status: 'ready' });
+    expect(ready.headers['cache-control']).toBe('no-store');
+
+    const emptySchema = new Pool({ connectionString: baseUrl(), options: '-c search_path=pg_catalog', max: 1 });
+    const isolated = buildApp({ pool: emptySchema, authSecret: SECRET });
+    try {
+      expect((await isolated.inject({ url: '/healthz' })).json()).toEqual({ status: 'ok' });
+      const notReady = await isolated.inject({ url: '/readyz' });
+      expect(notReady.statusCode).toBe(503);
+      expect(notReady.json()).toMatchObject({ title: 'NOT_READY', status: 503 });
+      expect(notReady.body).not.toContain('schema_migrations');
+    } finally {
+      await isolated.close();
+      await emptySchema.end();
+    }
+
+    const disconnected = buildApp({ pool: emptySchema, authSecret: SECRET });
+    try {
+      expect((await disconnected.inject({ url: '/healthz' })).statusCode).toBe(200);
+      expect((await disconnected.inject({ url: '/readyz' })).statusCode).toBe(503);
+    } finally {
+      await disconnected.close();
+    }
+  });
+
   it('propagates correlation ids, hides internals and answers unknown routes with problem+json', async () => {
-    const r = await app.inject({ method: 'GET', url: '/nope', headers: { 'x-correlation-id': 'corr-12345678' } });
+    const id = randomUUID();
+    const r = await app.inject({ method: 'GET', url: '/nope', headers: { 'x-correlation-id': id } });
     expect(r.statusCode).toBe(404);
-    expect(r.headers['x-correlation-id']).toBe('corr-12345678');
-    expect(r.json().correlationId).toBe('corr-12345678');
+    expect(r.headers['x-correlation-id']).toBe(id);
+    expect(r.json().correlationId).toBe(id);
+    const invalid = await app.inject({ url: '/nope', headers: { 'x-correlation-id': '5491100009999' } });
+    expect(invalid.headers['x-correlation-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(invalid.body).not.toContain('5491100009999');
     expect((await app.inject({ method: 'GET', url: '/healthz' })).json()).toEqual({ status: 'ok' });
   });
 
   it('records the correlation id and actor in the audit trail', async () => {
     const w = await createWorld(pool);
-    const r = await app.inject({ method: 'POST', url: '/api/v1/booking-holds', headers: { ...auth(w), 'x-correlation-id': 'audit-corr-0001' }, payload: { professionalId: w.professionalId, serviceId: w.serviceId, startsAt: SLOT } });
+    const id = randomUUID();
+    const r = await app.inject({ method: 'POST', url: '/api/v1/booking-holds', headers: { ...auth(w), 'x-correlation-id': id }, payload: { professionalId: w.professionalId, serviceId: w.serviceId, startsAt: SLOT } });
     expect(r.statusCode).toBe(201);
     const a = await pool.query(`SELECT actor_id, correlation_id FROM audit_events WHERE tenant_id = $1 AND action = 'booking_hold.created'`, [w.tenantId]);
-    expect(a.rows[0]).toEqual({ actor_id: 'u-1', correlation_id: 'audit-corr-0001' });
+    expect(a.rows[0]).toEqual({ actor_id: 'u-1', correlation_id: id });
   });
 });
 

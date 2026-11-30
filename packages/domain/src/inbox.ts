@@ -7,8 +7,8 @@ export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 const TRANSITIONS: Record<ConversationMode, readonly ConversationMode[]> = {
   BOT: ['HUMAN_PENDING', 'HUMAN_ACTIVE', 'CLOSED'],
   HUMAN_PENDING: ['HUMAN_ACTIVE', 'BOT', 'CLOSED'],
-  HUMAN_ACTIVE: ['BOT', 'CLOSED'],
-  CLOSED: ['BOT'],
+  HUMAN_ACTIVE: ['BOT', 'HUMAN_PENDING', 'CLOSED'],
+  CLOSED: ['BOT', 'HUMAN_PENDING'],
 };
 
 export const canTransitionConversation = (from: ConversationMode, to: ConversationMode): boolean => TRANSITIONS[from].includes(to);

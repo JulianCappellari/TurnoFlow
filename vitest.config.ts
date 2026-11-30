@@ -7,5 +7,6 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     // DB suites share one database; each test uses its own tenant, so files can run in parallel.
+    maxWorkers: 2,
   },
 });
