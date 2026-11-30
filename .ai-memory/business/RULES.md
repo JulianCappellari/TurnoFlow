@@ -16,9 +16,9 @@ Spec ids refer to `docs/product/ESPECIFICACION_INTEGRAL_2026.md`.
 | RN-013 no confirmation by text | IMPLEMENTED in agent output policy | agent tests |
 | RN-014 cancelled stays cancelled | IMPLEMENTED (state machine, no resurrection) | tests |
 | RN-017 degraded mode | PARTIAL: agent falls back to a person; no panel kill-switch | |
-| RN-021 consent/opt-out | NOT IMPLEMENTED (needs D-04) | |
+| RN-021 consent/opt-out | PARTIAL | Opt-out fixture controls exist. D-04 approved for design. Full consent flow and real activation pending review |
 | RN-022 human request disables agent | IMPLEMENTED | TC-030 family |
-| RN-023 urgency -> fixed text + human | IMPLEMENTED | guards tests |
+| RN-023 urgency and D-12 | IMPLEMENTED | deterministic urgency notice prioritizes verified clinic contact and hands off. After-hours notice uses weekly local reception schedule |
 | RN-024 no clinical data | by design: agent refuses clinical advice; nothing stores clinical fields | |
 | RN-027 sensitive changes audited | PARTIAL: booking/cancel/handoff/takeover audited; admin changes N/A yet | |
 | RN-028 usage limit = controlled degradation | PARTIAL: hourly cap on bot replies | |

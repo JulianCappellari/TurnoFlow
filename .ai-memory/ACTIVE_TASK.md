@@ -1,4 +1,22 @@
 # Active task
+- Current: T-20261130-019, Claude Code, 2026-11-30: closure. All local work committed on `codex/p0-local` and pushed. Next steps are the user's (accounts, secrets, legal) as listed in docs/CIERRE_PRODUCCION.md. See LATEST_HANDOFF.
+
+- Current: T-20261125-018 / P-20261125-002 and P-20261126-001, Codex, 2026-11-26, DONE locally. Security audit remediations verified, including the live loopback bind after successful restoration of four synthetic databases. See [session](sessions/T-20261125-018.md).
+- PASS: 465 tests, six Chromium including axe, typecheck/lint/build, 10k stress, load and restore, API and web image builds, production setup fixtures, CSP and local readiness. Gitleaks and npm audit returned zero on the final local tree and lockfile respectively. External egress enforcement, TLS/identity on the production infrastructure and hosted CI remain unverified.
+- Current: T-20261125-017 / P-20261125-001, Codex, 2026-11-25, DONE for the local milestone; production PARTIAL. Migration 020, audited authorization/withdrawal enforced at queue and sending, reviewed patient export and request closure, Compose setup checker, and sandbox handoff. Previous uncommitted work preserved.
+- PASS: 460 tests, 6 Chromium scenarios, lint/types/build, 10k stress, local restore with consent, and synthetic setup and localhost demo checks. `/simulador` on port 35190 and API `/readyz` returned 200. See [session](sessions/T-20261125-017.md) and [packaging instructions](../docs/PACKAGING.md).
+- Next authorized setup: configure PostgreSQL roles, Supabase sandbox and HTTPS origin, verify access and backups in that sandbox. External gates remain for real WhatsApp/model, erasure, retention and deployment approval.
+- Current: T-20261124-016, Claude Code: P1/P2 local features (reminders, waitlist, profile, templates, import, reschedule, metrics). 438 tests pass. See LATEST_HANDOFF.
+
+- Current: T-20261124-015 / P-20261124-003, Codex, 2026-11-24, DONE locally. Added the loopback-only WhatsApp-shaped endpoint and patient chat. Uses fixtures, signed webhook, inbox, agent and dispatch queues. All D-06/D-12 work preserved. See [session](sessions/T-20261124-015.md) and the [runbook](../docs/RUNBOOKS.md#simulador-de-whatsapp).
+- PASS: 423 PostgreSQL/unit tests, 4 Chromium scenarios including booking, handoff, human reply, urgency, refresh and axe, types/lint/build, and live loopback HTTP smoke through the worker. Standalone stress skipped by the regular suite. No real providers, commits or push.
+- Run `npm run dev:demo` and open the `/simulador` link printed in the terminal. Use the demo owner session in the printed panel URL to see Agenda and Bandeja.
+
+## Previous decisions checkpoint
+- Current: T-20261124-014 / P-20261124-002, Codex, 2026-11-24, DONE locally. Recorded D-03/04/05/06/10/12/13 as approved for synthetic design, preserved external gates, hardened human-only cancellation and added a per-clinic weekly reception schedule and verified emergency contact. See [session](sessions/T-20261124-014.md).
+- PASS: 423 tests plus one standalone stress case skipped, three Chromium scenarios, typecheck, lint, build and local restore. Automatic message and payload purges disabled pending validation. No real provider, deployment, commit or push in this task.
+
+## Previous Git checkpoint
 - Current: T-20261123-013 / P-20261123-016 and P-20261124-001, Codex, 2026-11-24. Local P0 commits grouped on `codex/p0-local`. Tests, types, lint and staged-tree secret scans pass. No remote update authorized. See [session](sessions/T-20261123-013.md).
 - Decision proposals D-03/04/05/06/10/12/13 are ready for the user. They remain open. Legal and provider terms require review before a real-patient pilot.
 

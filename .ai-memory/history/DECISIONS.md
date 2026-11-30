@@ -49,3 +49,15 @@ Full rationale in docs/adr/0002-ai-agent.md. Key points: the model proposes and 
 ## D-20261123-11 Local P0 operations and support
 
 Delivery policy defaults to mock. The optional window uses signed inbound timestamps and PostgreSQL time. Unknown/expired window suppresses free-form delivery and opt-out suppresses automated sends. Actual consent, templates and provider policy require separate approval. Support is preprovisioned, with owner-granted 5–60 minute active access, verified MFA and aggregate-only diagnostics. Budget thresholds are recorded as operational alerts; mock calls incur zero provider cost. Correlation IDs accept UUIDs only and worker logs exclude message content and provider identifiers.
+
+## D-03, D-04, D-05, D-06, D-10, D-12 y D-13 — Aprobación de diseño (2026-11-24)
+
+Fuente: P-20261124-002. Alcance aprobado: diseño y validación con datos sintéticos. Para producción con pacientes reales, un profesional argentino en protección de datos debe revisar D-03, D-04, D-10 y D-13.
+
+- **D-03:** la clínica es responsable de los datos y TurnoFlow trata datos por su cuenta. Antes del piloto se redacta o revisa el contrato tipo y se consulta si corresponde inscripción de bases ante la AAIP.
+- **D-04:** responder dentro de la conversación iniciada por el paciente. Exigir autorización expresa registrada para mensajes iniciados por la clínica y aplicar la baja de inmediato. Los recordatorios siguen en P1.
+- **D-05:** piloto condicionado a confirmación escrita de Meta o un BSP oficial. Se mantiene el simulador y se requiere autorización separada para conectar WhatsApp real.
+- **D-06:** recepción verifica la titularidad y ejecuta el cambio. El agente deriva siempre. La reprogramación sigue en P1.
+- **D-10:** 30 días para chats administrativos desde su última actividad y 7 para payloads técnicos procesados. Audios fuera de P0. Turnos y registros de agenda quedan fuera de ese plazo. Antes de activar la purga se revisan excepciones, historia clínica y respaldos.
+- **D-12:** cada sede define su horario y verifica el teléfono de guardia. El agente deriva las urgencias y las consultas fuera de horario con información operativa, sin indicaciones médicas ni promesas de atención.
+- **D-13:** base y respaldos en Argentina como objetivo de producción. Sandbox con datos sintéticos en cualquier región. El tratamiento externo de datos reales exige documentar destinos y subencargados y validar el mecanismo de transferencia con asesoría.
