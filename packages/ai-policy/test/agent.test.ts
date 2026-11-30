@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
-import { approvedAddress, ClinicFactsService, InboxService, MockWhatsAppSender, dispatchOutbox, tryLockConversation } from '@turnoflow/db';
+import { AdminService, approvedAddress, ClinicFactsService, InboxService, MockWhatsAppSender, dispatchOutbox, tryLockConversation } from '@turnoflow/db';
 import {
   ERROR_TEXT, HANDOFF_TEXT, RELEASED_TEXT, RuleBasedMockLlm, URGENCY_TEXT, handleInbound, runAgentJobs,
   type AgentDeps, type LlmGateway, type LlmRequest, type LlmTurn, type RunOutcome,
@@ -139,6 +139,46 @@ describe('deterministic guards run before any model', () => {
     expect(await bots(id)).toEqual([HANDOFF_TEXT]);
   });
 
+  it('routes outside reception hours in the clinic time zone and uses the next configured opening (D-12)', async () => {
+    const { w, id } = await convo();
+    const admin = new AdminService(pool);
+    await admin.saveReception(sys(w), w.clinicId, { hours: [
+      { weekday: 1, startMinute: 540, endMinute: 720 },
+      { weekday: 1, startMinute: 900, endMinute: 1080 },
+    ], emergencyPhone: null, emergencyPhoneVerified: false });
+    const llm = new ScriptedLlm(() => text('Hola, soy el asistente.'));
+    const at = (time: string): AgentDeps => ({ ...deps(llm), now: () => new Date(time) });
+    expect(await turn(at('2030-01-07T15:00:00Z'), w, id, 'Hola')).toBe('HANDOFF_AFTER_HOURS');
+    expect((await modeOf(id)).mode).toBe('HUMAN_PENDING');
+    expect(await bots(id)).toEqual([expect.stringMatching(/lunes 7\/01 a las 15:00/iu)]);
+    expect(llm.calls).toHaveLength(0);
+    const next = await inbox.openConversation(sys(w), { clinicId: w.clinicId, channel: 'WEB', externalRef: 'before-close' });
+    expect(await turn(at('2030-01-07T14:59:59Z'), w, next.id, 'Hola')).toBe('REPLIED');
+    expect(llm.calls).toHaveLength(1);
+  });
+
+  it('prioritizes urgency and only includes the current verified emergency phone (D-12)', async () => {
+    const { w, id } = await convo();
+    const admin = new AdminService(pool);
+    const draft = { hours: [], emergencyPhone: '+5491100009992', emergencyPhoneVerified: false };
+    await admin.saveReception(sys(w), w.clinicId, draft);
+    const llm = new ScriptedLlm(() => text('Hola.'));
+    expect(await turn(deps(llm), w, id, 'Tengo dolor intenso')).toBe('URGENCY');
+    expect(await bots(id)).toEqual([URGENCY_TEXT]);
+    await admin.saveReception(sys(w), w.clinicId, { ...draft, emergencyPhoneVerified: true });
+    const channel = `test-${randomUUID()}`;
+    await pool.query(`INSERT INTO channel_accounts (tenant_id, clinic_id, provider, external_account_ref)
+      VALUES ($1,$2,'whatsapp',$3)`, [w.tenantId, w.clinicId, channel]);
+    const next = await inbox.openConversation(sys(w), { clinicId: w.clinicId, channel: 'WHATSAPP', externalRef: '5491100000010' });
+    expect(await turn(deps(llm), w, next.id, 'Tengo una urgencia')).toBe('URGENCY');
+    const sender = new MockWhatsAppSender();
+    await dispatchOutbox(pool, sender, { tenantId: w.tenantId });
+    const message = sender.sent.find((item) => item.to === '5491100000010');
+    expect(message?.body).toContain(draft.emergencyPhone);
+    expect(message?.body).not.toContain('Próximo horario');
+    expect(llm.calls).toHaveLength(0);
+  });
+
   it('too many automatic replies in an hour degrade to a human (RN-028)', async () => {
     const { w, id } = await convo();
     const d = deps(new RuleBasedMockLlm(), { maxBotMessagesPerHour: 2 });
@@ -209,10 +249,14 @@ describe('a misbehaving model cannot get past the policy (TC-011, TC-102, RN-013
     const d = deps(new RuleBasedMockLlm());
     await turn(d, w, id, 'quiero un turno de consulta'); await turn(d, w, id, '1'); await turn(d, w, id, 'sí');
     expect(await appts(w)).toBe(1);
-    const llm = new ScriptedLlm(() => tool('cancelAppointment'));
-    expect(await turn(deps(llm), w, id, 'cancelame el turno')).toBe('HANDOFF');
+    const llm = new ScriptedLlm(() => tool('confirmAppointment'));
+    expect(await turn(deps(llm), w, id, 'sí, cancelame el turno')).toBe('HANDOFF');
     expect(await appts(w)).toBe(1);
-    expect((await modeOf(id)).escalation_reason).toContain('D-06');
+    expect(llm.calls).toHaveLength(0);
+    expect((await modeOf(id)).escalation_reason).toContain('recepción verifica la titularidad');
+    const next = await inbox.openConversation(sys(w), { clinicId: w.clinicId, channel: 'WEB', externalRef: 'tool-cancellation' });
+    expect(await turn(deps(new ScriptedLlm(() => tool('cancelAppointment'))), w, next.id, 'Hola')).toBe('HANDOFF');
+    expect(await appts(w)).toBe(1);
   });
 
   it('spends a bounded budget: endless tool calls end in a hand-off', async () => {
@@ -340,4 +384,42 @@ describe('queueing and delivery', () => {
     expect(sender.sent[0]).toMatchObject({ to: '5491100001111', body: expect.stringContaining('asistente virtual') });
     expect(await bots(id)).toHaveLength(1);
   });
+});
+
+it('records CONFIRMO after a reminder and routes CANCELO to a person without cancelling', async () => {
+  const { GrowthService, PrivacyService, SchedulingService } = await import('@turnoflow/db');
+  const { MONDAY_09, book, ctxFor } = await import('../../db/test/fixtures.ts');
+  for (const [word, mode] of [['Confirmo', 'BOT'], ['cancelo', 'HUMAN_PENDING']] as const) {
+    const { w, id } = await convo();
+    await new PrivacyService(pool).setWhatsAppConsent(ctxFor(w), w.patientIds[0]!, 'WRITTEN');
+    await book(new SchedulingService(pool), w, w.patientIds[0]!, MONDAY_09);
+    await new GrowthService(pool).configureReminders(ctxFor(w), w.clinicId, true, 1440);
+    expect(await new GrowthService(pool).enqueueDueReminders({ now: new Date(MONDAY_09.getTime() - 3_600_000), tenantId: w.tenantId })).toBe(1);
+    const llm = new ScriptedLlm(() => { throw new Error('model must not be called'); });
+    await turn(deps(llm), w, id, word);
+    expect(llm.calls).toHaveLength(0);
+    expect((await modeOf(id)).mode).toBe(mode);
+    expect(await appts(w)).toBe(1); // never cancelled by the agent
+    const resp = await pool.query('SELECT attendance_response FROM appointments WHERE tenant_id = $1', [w.tenantId]);
+    expect(resp.rows[0].attendance_response).toBe(word === 'cancelo' ? 'CANCEL_REQUESTED' : 'CONFIRMED');
+  }
+});
+
+it('records a lone 1-5 as a survey answer only when a survey is pending', async () => {
+  const { GrowthService, PrivacyService, SchedulingService } = await import('@turnoflow/db');
+  const { MONDAY_09, book, ctxFor } = await import('../../db/test/fixtures.ts');
+  const { w, id } = await convo();
+  await new PrivacyService(pool).setWhatsAppConsent(ctxFor(w), w.patientIds[0]!, 'WRITTEN');
+  const sched = new SchedulingService(pool);
+  const appt = await book(sched, w, w.patientIds[0]!, MONDAY_09);
+  const growth = new GrowthService(pool);
+  await growth.configureSurveys(ctxFor(w), w.clinicId, true);
+  const after = new Date(MONDAY_09.getTime() + 2 * 3_600_000);
+  await sched.recordAttendance({ ...ctxFor(w), now: after }, appt.appointmentId, 'COMPLETED');
+  await pool.query('UPDATE appointments SET updated_at = now() WHERE tenant_id = $1', [w.tenantId]);
+  expect(await growth.enqueueSurveys({ tenantId: w.tenantId })).toBe(1);
+  const llm = new ScriptedLlm(() => { throw new Error('model must not be called'); });
+  await turn(deps(llm), w, id, '5');
+  expect(llm.calls).toHaveLength(0);
+  expect((await bots(id)).at(-1)).toContain('Gracias por tu opinión');
 });

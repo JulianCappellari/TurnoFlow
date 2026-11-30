@@ -3,6 +3,7 @@
 import { Pool } from 'pg';
 import { InboxService, migrate } from '@turnoflow/db';
 import { ROLES, signSessionToken, type Role } from '../auth.ts';
+import { DEMO_NUMBER_ID, demoContacts } from './whatsapp-fixtures.ts';
 
 if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed in production');
 const url = process.env.DATABASE_URL;
@@ -35,8 +36,9 @@ try {
       await pool.query('INSERT INTO schedules (tenant_id, professional_id, weekday, start_minute, end_minute) VALUES ($1,$2,$3,540,780),($1,$2,$3,840,1080)', [tid, drA, d]);
       await pool.query('INSERT INTO schedules (tenant_id, professional_id, weekday, start_minute, end_minute) VALUES ($1,$2,$3,600,840)', [tid, drB, d]);
     }
-    const people: [string, string][] = [['Valentina Rossi', '+5491155550101'], ['Joaquín Medina', '+5491155550102'], ['Camila Ortiz', '+5491155550103']];
-    for (const [n, p] of people) await pool.query('INSERT INTO patients (tenant_id, full_name, phone_e164) VALUES ($1,$2,$3)', [tid, n, p]);
+    for (const { name, phone } of [demoContacts.valentina, demoContacts.joaquin, demoContacts.camila]) {
+      await pool.query('INSERT INTO patients (tenant_id, full_name, phone_e164) VALUES ($1,$2,$3)', [tid, name, `+${phone}`]);
+    }
     console.log('Seeded demo tenant (synthetic data).');
   } else {
     console.log('Demo tenant already exists.');
@@ -44,8 +46,8 @@ try {
   await pool.query('UPDATE clinics SET agent_enabled = true, agent_paused = false WHERE tenant_id = $1 AND NOT agent_paused', [t.id]); // preserve an operator pause
   await pool.query(
     `INSERT INTO channel_accounts (tenant_id, clinic_id, provider, external_account_ref)
-     SELECT $1, id, 'whatsapp', 'demo-phone-1' FROM clinics WHERE tenant_id = $1 ORDER BY created_at LIMIT 1
-     ON CONFLICT (provider, external_account_ref) DO NOTHING`, [t.id]);
+     SELECT $1, id, 'whatsapp', $2 FROM clinics WHERE tenant_id = $1 ORDER BY created_at LIMIT 1
+     ON CONFLICT (provider, external_account_ref) DO NOTHING`, [t.id, DEMO_NUMBER_ID]);
   // Synthetic conversations so the inbox has something to show (only if the tenant has none yet).
   const hasConv = (await pool.query('SELECT 1 FROM conversations WHERE tenant_id = $1 LIMIT 1', [t.id])).rowCount;
   if (!hasConv) {

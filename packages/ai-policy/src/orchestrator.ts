@@ -1,20 +1,22 @@
 import { DomainError, isDomainError } from '@turnoflow/domain';
 import {
-  DirectoryService, InboxService, SchedulingService, countBotMessagesLast, finishRun, getConversationForAgent, latestInboundId,
+  DirectoryService, GrowthService, InboxService, SchedulingService, countBotMessagesLast, finishRun, getConversationForAgent, latestInboundId,
   recentMessages, saveAgentState, startRun, tryLockConversation, type Ctx,
 } from '@turnoflow/db';
 import { DateTime } from 'luxon';
 import type { Pool } from 'pg';
 import {
-  ERROR_TEXT, HANDOFF_TEXT, RELEASED_TEXT, URGENCY_TEXT, claimsConfirmation, containsLink, inventsTimeOfDay, isNegative, isUrgent, redactForLlm, wantsHuman,
+  ERROR_TEXT, HANDOFF_TEXT, RELEASED_TEXT, URGENCY_TEXT, claimsConfirmation, containsLink, inventsTimeOfDay, isNegative, isUrgent,
+  redactForLlm, reminderReply, requestsAppointmentChange, surveyScore, wantsHuman,
 } from './guards.ts';
+import { afterHoursNotice } from './reception.ts';
 import { TOOL_SPECS, runTool, type ToolEnv } from './tools.ts';
 import {
   DEFAULT_POLICY, type AgentContext, type AgentPolicy, type AgentState, type LlmGateway, type LlmMessage, type LlmRequest, type RunOutcome,
 } from './types.ts';
 
 /** Bump on every change to the system prompt or tool set: runs record it, so behaviour can be traced and rolled back (spec 13.3). */
-export const PROMPT_VERSION = 'agent-2026-11-23.2';
+export const PROMPT_VERSION = 'agent-2026-11-24.1';
 
 export interface AgentDeps {
   pool: Pool;
@@ -81,7 +83,7 @@ export async function handleInbound(
     const inbound = history.find((m) => m.id === input.inboundMessageId);
     if (!inbound || inbound.direction !== 'IN') return finish('FAILED', 'SKIPPED_NOT_FOUND');
 
-    const now = deps.now?.() ?? new Date();
+    const now = deps.now?.() ?? conv.databaseNow;
     const expectedVersion = conv.version; // spec 13.4: a reply is only valid for the version that was current when the run began
     const ctx: Ctx = { tenantId: input.tenantId, actor: { type: 'agent', id: 'ai-agent' }, correlationId: input.correlationId ?? runId, ...(deps.now ? { now } : {}) };
     const scheduling = new SchedulingService(pool);
@@ -107,18 +109,50 @@ export async function handleInbound(
 
     // ---- deterministic guards (no model involved)
     if (isUrgent(inbound.body)) { // RN-023: fixed text, human escalation, no diagnosis
-      if (!(await sendHandoff(URGENCY_TEXT, 'Posible urgencia: derivado a recepción'))) return discarded();
+      const phone = conv.clinic.verifiedEmergencyPhone;
+      const message = phone ? `Si es una urgencia, llamá a la guardia que indicó la clínica al ${phone} o al servicio de emergencias de tu zona. Dejé tu mensaje para recepción.` : URGENCY_TEXT;
+      if (!(await sendHandoff(message, 'Posible urgencia: derivado a recepción'))) return discarded();
       return finish('DONE', 'URGENCY');
     }
+    const reminder = reminderReply(inbound.body);
+    if (reminder && conv.patientId) { // answer to a reminder: confirming is recorded, cancelling always goes to a person (D-06)
+      const recorded = await new GrowthService(pool).recordReminderReply(ctx, conv.patientId, reminder);
+      if (recorded && reminder === 'CONFIRMED') {
+        if (!(await sendBot(`Gracias, quedó confirmada tu asistencia para ${recorded.label}. ¡Te esperamos!`))) return discarded();
+        return finish('DONE', 'REPLIED');
+      }
+      if (recorded) {
+        if (!(await sendHandoff(HANDOFF_TEXT, 'El paciente avisó que no puede asistir: recepción gestiona la cancelación'))) return discarded();
+        return finish('DONE', 'HANDOFF');
+      }
+    }
+    const score = surveyScore(inbound.body);
+    if (score !== null && conv.patientId && state.offers.length === 0 && !state.pending
+      && await new GrowthService(pool).recordSurveyAnswer(ctx, conv.patientId, score)) {
+      if (!(await sendBot('¡Gracias por tu opinión!'))) return discarded();
+      return finish('DONE', 'REPLIED');
+    }
+    const afterHours = afterHoursNotice(conv.clinic.receptionHours, conv.clinic.timezone, now);
+    if (requestsAppointmentChange(inbound.body)) {
+      if (!(await sendHandoff(afterHours ?? HANDOFF_TEXT, 'Cambio de turno: recepción verifica la titularidad'))) return discarded();
+      return finish('DONE', 'HANDOFF');
+    }
     if (wantsHuman(inbound.body)) { // RN-022
-      if (!(await sendHandoff(HANDOFF_TEXT, 'El paciente pidió hablar con una persona'))) return discarded();
+      if (!(await sendHandoff(afterHours ?? HANDOFF_TEXT, 'El paciente pidió hablar con una persona'))) return discarded();
       return finish('DONE', 'HANDOFF_REQUESTED');
     }
     if (state.pending && isNegative(inbound.body)) {
       await scheduling.releaseHold(ctx, { holdId: state.pending.holdId, token: state.pending.token }).catch(() => undefined);
       state.pending = undefined;
-      if (!(await sendBot(RELEASED_TEXT))) return discarded();
+      const sent = afterHours
+        ? await sendHandoff(`No confirmé el turno. ${afterHours}`, 'Fuera del horario de recepción')
+        : await sendBot(RELEASED_TEXT);
+      if (!sent) return discarded();
       return finish('DONE', 'HOLD_RELEASED');
+    }
+    if (afterHours) {
+      if (!(await sendHandoff(afterHours, 'Fuera del horario de recepción'))) return discarded();
+      return finish('DONE', 'HANDOFF_AFTER_HOURS');
     }
     if ((await countBotMessagesLast(pool, input.tenantId, conv.id, 3600)) >= policy.maxBotMessagesPerHour) {
       await handoff('Límite de respuestas automáticas por hora alcanzado'); // RN-028: controlled degradation, no silent cut

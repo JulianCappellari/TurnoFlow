@@ -32,7 +32,6 @@ export class RuleBasedMockLlm implements LlmGateway {
 
     const t = normalize(userText);
     if (c.pending && isAffirmative(userText)) return call('confirmAppointment', {});
-    if (/\b(cancel\w*|reprogram\w*|cambiar (el |mi )?(turno|cita))\b/.test(t)) return call('cancelAppointment', {});
     const pick = /^(el |la |opcion |numero )?([1-6])\b/.exec(t);
     if (pick && c.offers.length > 0) return call('createHold', { slotRef: `s${pick[2]}` });
     if (/\b(direccion|ubicacion|donde queda|donde quedan)\b/.test(t)) return call('getApprovedPolicy', { topic: 'direccion' });

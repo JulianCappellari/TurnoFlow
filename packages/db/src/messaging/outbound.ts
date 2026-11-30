@@ -19,12 +19,16 @@ export async function dispatchOutbox(pool: Pool, sender: WhatsAppSender, opts: D
   // Without an explicit clock the database's own clock is used (see processInboxEvents).
   const now = opts.now ?? null;
   const maxAttempts = opts.maxAttempts ?? 6;
-  const claimed = await rows<{ id: string; tenant_id: string; aggregate_id: string; attempts: number; handoff_notice: boolean; correlation_id: string }>(
+  const claimed = await rows<{
+    id: string; tenant_id: string; aggregate_id: string; attempts: number; handoff_notice: boolean; correlation_id: string;
+    purpose: string | null; consent_id: string | null;
+  }>(
     pool,
     `UPDATE outbox_events SET attempts = attempts + 1, next_attempt_at = COALESCE($1::timestamptz, now()) + interval '60 seconds'
       WHERE id IN (SELECT id FROM outbox_events WHERE type = 'message.send_requested' AND dispatched_at IS NULL AND next_attempt_at <= COALESCE($1::timestamptz, now())
                     AND ($3::uuid IS NULL OR tenant_id = $3) ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
-      RETURNING id, tenant_id, aggregate_id, attempts, correlation_id, COALESCE(payload_min -> 'handoffNotice' = 'true'::jsonb, false) AS handoff_notice`,
+      RETURNING id, tenant_id, aggregate_id, attempts, correlation_id, COALESCE(payload_min -> 'handoffNotice' = 'true'::jsonb, false) AS handoff_notice,
+                payload_min ->> 'purpose' AS purpose, payload_min ->> 'whatsappConsentId' AS consent_id`,
     [now, opts.limit ?? 20, opts.tenantId ?? null]);
 
   const res: DispatchResult = { sent: 0, suppressed: 0, failed: 0, retried: 0, skipped: 0 };
@@ -38,24 +42,39 @@ export async function dispatchOutbox(pool: Pool, sender: WhatsAppSender, opts: D
     const m = await one<{
       body: string; sender_kind: string; delivery_status: string; conversation_version: number;
       mode: string; version: number; external_ref: string | null; clinic_id: string; channel: string;
-      agent_paused: boolean; within_window: boolean | null; opt_out: boolean;
+      agent_paused: boolean; within_window: boolean | null; opt_out: boolean; outreach_allowed: boolean; channel_active: boolean;
     }>(pool,
       `SELECT m.body, m.sender_kind, m.delivery_status, m.conversation_version, c.mode, c.version, c.external_ref, c.clinic_id, c.channel,
-              cl.agent_paused,
+              cl.agent_paused, (cl.status = 'ACTIVE' AND t.status = 'ACTIVE') AS channel_active,
               EXISTS (SELECT 1 FROM patients p WHERE p.tenant_id = c.tenant_id AND p.opt_out
                 AND (p.id = c.patient_id OR p.phone_e164 = '+' || c.external_ref)) AS opt_out,
+              EXISTS (SELECT 1 FROM patients p
+                JOIN current_whatsapp_consents g ON (g.tenant_id, g.patient_id) = (p.tenant_id, p.id)
+                WHERE p.tenant_id = c.tenant_id AND p.phone_e164 = '+' || c.external_ref
+                  AND (c.patient_id IS NULL OR c.patient_id = p.id) AND NOT p.opt_out AND g.granted AND g.id::text = $4) AS outreach_allowed,
               c.last_inbound_at > COALESCE($3::timestamptz, now()) - interval '24 hours'
                 AND c.last_inbound_at <= COALESCE($3::timestamptz, now()) AS within_window
          FROM messages m JOIN conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id
          JOIN clinics cl ON cl.tenant_id = c.tenant_id AND cl.id = c.clinic_id
-        WHERE m.tenant_id = $1 AND m.id = $2`, [ev.tenant_id, ev.aggregate_id, now]);
+         JOIN tenants t ON t.id = c.tenant_id
+        WHERE m.tenant_id = $1 AND m.id = $2`, [ev.tenant_id, ev.aggregate_id, now, ev.consent_id]);
     if (!m) { await finish(ev.id, 'MESSAGE_NOT_FOUND'); res.skipped += 1; trace('skipped'); continue; }
     if (m.delivery_status !== 'PENDING') { await finish(ev.id); res.skipped += 1; trace('skipped'); continue; }
+    if (!m.channel_active || ev.purpose === 'portal_code') {
+      await setStatus(ev.tenant_id, ev.aggregate_id, 'SUPPRESSED');
+      await finish(ev.id, 'CHANNEL_NOT_AVAILABLE');
+      res.suppressed += 1; trace('suppressed'); continue;
+    }
 
     const expectedMode = ev.handoff_notice ? 'HUMAN_PENDING' : 'BOT';
     if (m.sender_kind === 'BOT' && (m.agent_paused || m.mode !== expectedMode || m.version !== m.conversation_version)) {
       await setStatus(ev.tenant_id, ev.aggregate_id, 'SUPPRESSED');
       await finish(ev.id, 'SUPERSEDED');
+      res.suppressed += 1; trace('suppressed'); continue;
+    }
+    if (m.channel === 'WHATSAPP' && m.sender_kind === 'SYSTEM' && !m.outreach_allowed) {
+      await setStatus(ev.tenant_id, ev.aggregate_id, 'SUPPRESSED');
+      await finish(ev.id, m.opt_out ? 'PATIENT_OPT_OUT' : 'WHATSAPP_CONSENT_REQUIRED');
       res.suppressed += 1; trace('suppressed'); continue;
     }
     if (opts.enforceWhatsAppWindow && m.channel === 'WHATSAPP' && (!m.within_window || (m.opt_out && m.sender_kind !== 'HUMAN'))) {

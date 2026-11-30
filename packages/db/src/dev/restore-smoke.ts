@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { performance } from 'node:perf_hooks';
 import { Pool } from 'pg';
 import { book, createWorld, ctxFor, MONDAY_09 } from '../../test/fixtures.ts';
-import { InboxService, SchedulingService, migrate } from '../index.ts';
+import { InboxService, PrivacyService, SchedulingService, migrate } from '../index.ts';
 
 if (process.env.NODE_ENV === 'production') throw new Error('Esta prueba solo admite datos generados y el Docker Compose local.');
 const host = 'postgres://postgres:postgres@127.0.0.1:54329/';
@@ -32,6 +32,7 @@ try {
   const appointment = await book(new SchedulingService(source), fixture, fixture.patientIds[0]!, MONDAY_09);
   const inbox = new InboxService(source);
   const ctx = ctxFor(fixture);
+  await new PrivacyService(source).setWhatsAppConsent(ctx, fixture.patientIds[0]!, 'WRITTEN');
   const conversation = await inbox.openConversation(ctx, { clinicId: fixture.clinicId, channel: 'WEB', externalRef: 'restore-synthetic' });
   await inbox.recordInbound(ctx, { conversationId: conversation.id, body: 'Mensaje sintético de verificación' });
 
@@ -56,10 +57,11 @@ try {
   assert.deepEqual(preserved.rows, [{ status: 'CONFIRMED', patient_id: fixture.patientIds[0], hold_status: 'CONSUMED' }]);
   const restoredInbox = new InboxService(target);
   assert.equal((await restoredInbox.get(ctx, conversation.id)).lastMessage?.body, 'Mensaje sintético de verificación');
+  assert.equal((await new PrivacyService(target).whatsappConsent(ctx, fixture.patientIds[0]!)).granted, true);
   const constraints = await target.query(`SELECT conname FROM pg_constraint WHERE contype = 'x' AND conname IN ('appointments_no_overlap', 'booking_holds_no_overlap')`);
   assert.equal(constraints.rowCount, 2);
   assert.ok((await target.query(`SELECT 1 FROM audit_events WHERE tenant_id = $1 AND action = 'appointment.confirmed'`, [fixture.tenantId])).rowCount);
-  console.log(`Restauración verificada en ${Math.round(performance.now() - started)} ms: migraciones, turno, auditoría, bandeja y restricciones.`);
+  console.log(`Restauración verificada en ${Math.round(performance.now() - started)} ms: migraciones, turno, auditoría, consentimiento, bandeja y restricciones.`);
 } finally {
   await Promise.all([source.end(), target.end()]);
   try {

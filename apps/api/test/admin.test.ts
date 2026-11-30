@@ -32,6 +32,67 @@ it('publishes the routes and validated request shapes in the OpenAPI document', 
   expect(document.paths[`${v1}/exports/tenant`].get.security).toEqual([{ staffSession: [] }]);
 });
 
+it('requires explicit, tenant-scoped WhatsApp consent and does not restore it by clearing a withdrawal', async () => {
+  const clinic = await createWorld(pool);
+  const other = await createWorld(pool);
+  const patient = clinic.patientIds[0]!;
+  const url = `${v1}/patients/${patient}/whatsapp-consent`;
+  const headers = auth(clinic.tenantId);
+  const payload = { source: 'WRITTEN', expresslyGranted: true };
+  expect((await app.inject({ url, headers })).json()).toEqual({ granted: false, optOut: false, source: null, version: null, recordedAt: null });
+  expect((await app.inject({ method: 'PUT', url, headers, payload: { ...payload, expresslyGranted: false } })).statusCode).toBe(422);
+  expect((await app.inject({ method: 'PUT', url, headers: auth(other.tenantId), payload })).statusCode).toBe(404);
+  expect((await app.inject({ method: 'PUT', url, headers: auth(clinic.tenantId, 'receptionist'), payload })).statusCode).toBe(403);
+  for (const _ of [1, 2]) expect((await app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(200);
+  expect((await app.inject({ url, headers })).json()).toMatchObject({ granted: true, optOut: false, source: 'WRITTEN', version: 'd04-design-v1', recordedAt: expect.any(String) });
+  for (const optOut of [true, false]) {
+    expect((await app.inject({ method: 'PUT', url: `${v1}/patients/${patient}/opt-out`, headers, payload: { optOut } })).statusCode).toBe(200);
+    expect((await app.inject({ url, headers })).json()).toMatchObject({ granted: false, optOut, source: 'STAFF_OPT_OUT' });
+  }
+  const entries = await pool.query<{ granted: boolean; source: string }>("SELECT granted, source FROM consent_records WHERE tenant_id = $1 AND patient_id = $2 ORDER BY recorded_at", [clinic.tenantId, patient]);
+  expect(entries.rows).toEqual([{ granted: true, source: 'WRITTEN' }, { granted: false, source: 'STAFF_OPT_OUT' }]);
+});
+
+it('exports only the reviewed patient, audits the file and closes only supported requests', async () => {
+  const w = await createWorld(pool);
+  const other = await createWorld(pool);
+  const [patient, unrelated] = w.patientIds as [string, string];
+  const sched = new SchedulingService(pool);
+  const appointment = await book(sched, w, patient, MONDAY_09);
+  await book(sched, w, unrelated, at('2030-01-07T13:00:00Z'));
+  await new PrivacyService(pool).setWhatsAppConsent(ctxFor(w), patient, 'WRITTEN');
+  const headers = auth(w.tenantId);
+  const create = async (type: 'ACCESS' | 'ERASURE') => {
+    const response = await app.inject({ method: 'POST', url: `${v1}/privacy/requests`, headers, payload: { patientId: patient, type } });
+    expect(response.statusCode).toBe(201);
+    return `${v1}/privacy/requests/${response.json<{ id: string }>().id}`;
+  };
+  const request = await create('ACCESS');
+  const prepare = { method: 'POST' as const, url: `${request}/export`, headers, payload: { identityVerified: true } };
+  const complete = { method: 'POST' as const, url: `${request}/complete`, headers, payload: { fulfilled: true } };
+  expect((await app.inject(prepare)).statusCode).toBe(404);
+  expect((await app.inject({ method: 'POST', url: `${request}/review`, headers })).statusCode).toBe(200);
+  expect((await app.inject(complete)).statusCode).toBe(409);
+  expect((await app.inject({ ...prepare, headers: auth(other.tenantId) })).statusCode).toBe(404);
+  expect((await app.inject({ ...prepare, headers: auth(w.tenantId, 'receptionist') })).statusCode).toBe(403);
+  expect((await app.inject({ ...prepare, payload: { identityVerified: false } })).statusCode).toBe(422);
+  const file = await app.inject(prepare);
+  expect(file.statusCode).toBe(200);
+  expect(file.headers['content-disposition']).toContain('attachment');
+  expect(file.headers['cache-control']).toBe('no-store');
+  expect(file.json()).toMatchObject({ patient: { id: patient }, appointments: [{ id: appointment.appointmentId }],
+    consents: [{ purpose: 'whatsapp_outreach', granted: true }] });
+  expect(file.json().consents[0]).not.toHaveProperty('id');
+  expect(file.body).not.toContain(unrelated);
+  expect((await app.inject(complete)).statusCode).toBe(200);
+  expect((await app.inject(complete)).statusCode).toBe(200);
+  expect((await app.inject(prepare)).statusCode).toBe(404);
+  const erasure = await create('ERASURE');
+  expect((await app.inject({ method: 'POST', url: `${erasure}/review`, headers })).statusCode).toBe(200);
+  expect((await app.inject({ ...complete, url: `${erasure}/complete` })).statusCode).toBe(409);
+  expect((await app.inject({ url: `${v1}/privacy/requests`, headers })).json().requests).toEqual([expect.objectContaining({ type: 'ERASURE', status: 'IN_REVIEW' })]);
+});
+
 it('keeps the fully configured OpenAPI contract stable', async () => {
   const configured = buildApp({ pool, authSecret: secret, hardening: true,
     whatsapp: { appSecret: secret, verifyToken: secret },
@@ -70,6 +131,32 @@ it('persists budget alerts once per active condition and resolves them when budg
   expect(await operations.alerts(ctx)).toEqual([]);
   const history = await pool.query('SELECT resolved_at FROM operation_alerts WHERE tenant_id = $1', [world.tenantId]);
   expect(history.rows).toEqual(Array(2).fill({ resolved_at: expect.any(Date) }));
+});
+
+it('scopes reception hours and emergency verification to clinic administrators and their own tenant', async () => {
+  const clinic = await createWorld(pool);
+  const other = await createWorld(pool);
+  const headers = auth(clinic.tenantId);
+  const path = `/api/v1/clinics/${clinic.clinicId}/reception`;
+  const hours = [{ weekday: 1, startMinute: 540, endMinute: 720 }, { weekday: 1, startMinute: 840, endMinute: 1080 }];
+  const phone = '+5491100009991';
+  const payload = { hours, emergencyPhone: phone, emergencyPhoneVerified: true };
+  const put = (value: object, selectedHeaders = headers) => app.inject({ method: 'PUT', url: path, headers: selectedHeaders, payload: value });
+  expect((await app.inject({ url: path, headers })).json()).toEqual({ hours: null, emergencyPhone: null, emergencyPhoneVerified: false });
+  expect((await put(payload, auth(clinic.tenantId, 'receptionist'))).statusCode).toBe(403);
+  expect((await put(payload, auth(other.tenantId))).statusCode).toBe(404);
+  expect((await put({ ...payload, emergencyPhone: null })).statusCode).toBe(422);
+  expect((await put({ ...payload, emergencyPhone: 'https://invalid.test' })).statusCode).toBe(422);
+  expect((await put({ ...payload, hours: [hours[0], { weekday: 1, startMinute: 600, endMinute: 750 }] })).statusCode).toBe(422);
+  expect((await put({ ...payload, hours: [...hours].reverse() })).json()).toEqual(payload);
+  const snapshot = await app.inject({ url: path, headers });
+  expect(snapshot.json()).toEqual(payload);
+  expect((await put({ ...payload, emergencyPhone: '107', emergencyPhoneVerified: false })).json())
+    .toEqual({ hours, emergencyPhone: '107', emergencyPhoneVerified: false });
+  const audit = await pool.query(`SELECT metadata FROM audit_events WHERE tenant_id = $1 AND action = 'clinic.reception_updated'`, [clinic.tenantId]);
+  expect(audit.rowCount).toBe(2);
+  expect(JSON.stringify(audit.rows)).not.toContain(phone);
+  expect(JSON.stringify(audit.rows)).not.toContain('107');
 });
 
 it('keeps privacy requests and operational controls scoped to the authenticated tenant', async () => {

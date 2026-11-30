@@ -1,7 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { SchedulingService, type Ctx } from '../src/index.ts';
 import { baseUrl } from './global-setup.ts';
+import { createSealer, createUnsealer } from '../src/security/credentials.ts';
+
+export function syntheticDeliveryCredentials() {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+  const seal = createSealer(Buffer.from(pair.publicKey).toString('base64'));
+  const unseal = createUnsealer([Buffer.from(pair.privateKey).toString('base64')]);
+  return { seal, unseal, verifierKey: randomBytes(32) };
+}
 
 /** Fixed fake "now" (Tuesday). Slots below live on Monday 2030-01-07, 09:00-13:00 Buenos Aires (UTC-3). */
 export const NOW = new Date('2030-01-01T00:00:00Z');

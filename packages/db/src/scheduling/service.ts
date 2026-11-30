@@ -21,6 +21,8 @@ export interface Actor {
 export interface Ctx {
   tenantId: string;
   actor: Actor;
+  /** Server-derived clinic boundary for a portal session or a booking request. */
+  clinicId?: string;
   correlationId?: string;
   /** Injectable clock for tests; defaults to the wall clock. */
   now?: Date;
@@ -59,6 +61,14 @@ function requireDate(value: unknown, what: string): Date {
 export class SchedulingService {
   constructor(private readonly pool: Pool) {}
 
+  private async checkPortalClinic(c: PoolClient, ctx: Ctx): Promise<void> {
+    if (!ctx.clinicId || ctx.actor.type !== 'patient') return;
+    const allowed = await one(c, `SELECT 1 FROM clinics k JOIN tenants t ON t.id = k.tenant_id
+      WHERE k.tenant_id = $1 AND k.id = $2 AND k.status = 'ACTIVE' AND k.portal_enabled AND t.status = 'ACTIVE' FOR SHARE OF k, t`,
+    [ctx.tenantId, ctx.clinicId]);
+    if (!allowed) throw notFound('Clinic');
+  }
+
   // ------------------------------------------------------------------ availability (RF-028)
 
   async searchAvailability(
@@ -82,9 +92,9 @@ export class SchedulingService {
     const horizonEnd = new Date(now.getTime() + clinic.max_booking_horizon_days * DAY_MS);
     if (to > horizonEnd) to = horizonEnd;
 
-    const professionals = await rows<{ id: string }>(
+    const professionals = await rows<{ id: string; duration_min: number | null; buffer_min: number | null }>(
       this.pool,
-      `SELECT p.id FROM professionals p
+      `SELECT p.id, ps.duration_min, ps.buffer_min FROM professionals p
          JOIN professional_services ps ON ps.tenant_id = p.tenant_id AND ps.professional_id = p.id
         WHERE p.tenant_id = $1 AND p.clinic_id = $2 AND p.active AND ps.service_id = $3
           AND ($4::uuid IS NULL OR p.id = $4)
@@ -92,13 +102,16 @@ export class SchedulingService {
       [ctx.tenantId, clinicId, serviceId, input.professionalId ? requireUuid(input.professionalId, 'Professional') : null],
     );
     const ids = professionals.map((p) => p.id);
+    const overrides = new Map(professionals.map((p) => [p.id, p]));
     if (ids.length === 0 || !(from < to)) return { timezone: clinic.timezone, slots: [] };
 
     const agenda = await this.loadAgenda(this.pool, ctx.tenantId, clinicId, ids, from, to, now);
     const slots: AvailableSlot[] = [];
     for (const professionalId of ids) {
       const a = agenda.get(professionalId)!;
-      for (const s of this.generate(clinic, service, a, from, to, now)) slots.push({ professionalId, ...s });
+      const o = overrides.get(professionalId)!;
+      const effective = { ...service, duration_min: o.duration_min ?? service.duration_min, buffer_min: o.buffer_min ?? service.buffer_min };
+      for (const s of this.generate(clinic, effective, a, from, to, now)) slots.push({ professionalId, ...s });
     }
     slots.sort((x, y) => x.startsAt.getTime() - y.startsAt.getTime() || x.professionalId.localeCompare(y.professionalId));
     return { timezone: clinic.timezone, slots };
@@ -106,24 +119,26 @@ export class SchedulingService {
 
   // ------------------------------------------------------------------ holds (RF-029)
 
-  async createHold(ctx: Ctx, input: { professionalId: string; serviceId: string; startsAt: Date }): Promise<HoldResult> {
+  async createHold(ctx: Ctx, input: { professionalId: string; serviceId: string; startsAt: Date }, tx?: PoolClient): Promise<HoldResult> {
     const professionalId = requireUuid(input.professionalId, 'Professional');
     const serviceId = requireUuid(input.serviceId, 'Service');
     const startsAt = requireDate(input.startsAt, 'startsAt');
     const now = clock(ctx);
 
-    return withTx(this.pool, async (c) => {
+    const create = async (c: PoolClient) => {
       await lockProfessionalAgenda(c, ctx.tenantId, professionalId);
       const prof = await one<{ clinic_id: string; active: boolean }>(
-        c, 'SELECT clinic_id, active FROM professionals WHERE tenant_id = $1 AND id = $2', [ctx.tenantId, professionalId]);
-      if (!prof || !prof.active) throw notFound('Professional');
+        c, 'SELECT clinic_id, active FROM professionals WHERE tenant_id = $1 AND id = $2 FOR SHARE', [ctx.tenantId, professionalId]);
+      if (!prof || !prof.active || (ctx.clinicId && ctx.clinicId !== prof.clinic_id)) throw notFound('Professional');
+      await this.checkPortalClinic(c, ctx);
 
       const clinic = await one<ClinicRow>(c, 'SELECT * FROM clinics WHERE tenant_id = $1 AND id = $2 AND status = \'ACTIVE\'', [ctx.tenantId, prof.clinic_id]);
       if (!clinic) throw notFound('Clinic');
-      const service = await one<ServiceRow>(c, 'SELECT * FROM services WHERE tenant_id = $1 AND id = $2 AND active', [ctx.tenantId, serviceId]);
-      if (!service) throw notFound('Service');
-      const enabled = await one(c, 'SELECT 1 FROM professional_services WHERE tenant_id = $1 AND professional_id = $2 AND service_id = $3', [ctx.tenantId, professionalId, serviceId]);
+      const baseService = await one<ServiceRow>(c, 'SELECT * FROM services WHERE tenant_id = $1 AND id = $2 AND active', [ctx.tenantId, serviceId]);
+      if (!baseService) throw notFound('Service');
+      const enabled = await one<{ duration_min: number | null; buffer_min: number | null }>(c, 'SELECT duration_min, buffer_min FROM professional_services WHERE tenant_id = $1 AND professional_id = $2 AND service_id = $3', [ctx.tenantId, professionalId, serviceId]);
       if (!enabled) throw new DomainError('RULE_VIOLATION', 'Service is not enabled for this professional'); // RN-004
+      const service = { ...baseService, duration_min: enabled.duration_min ?? baseService.duration_min, buffer_min: enabled.buffer_min ?? baseService.buffer_min };
 
       // Stale holds must stop blocking before the overlap constraint is evaluated.
       await c.query(
@@ -163,7 +178,8 @@ export class SchedulingService {
       }
       await audit(c, ctx, { action: 'booking_hold.created', objectType: 'booking_hold', objectId: holdId });
       return { holdId, token, expiresAt, startsAt: free.startsAt, endsAt: free.endsAt, professionalId, timezone: clinic.timezone };
-    });
+    };
+    return tx ? create(tx) : withTx(this.pool, create);
   }
 
   async releaseHold(ctx: Ctx, input: { holdId: string; token: string }): Promise<{ released: boolean }> {
@@ -193,6 +209,7 @@ export class SchedulingService {
   async confirmAppointment(
     ctx: Ctx,
     input: { holdId: string; patientId: string; token: string; idempotencyKey: string },
+    tx?: PoolClient,
   ): Promise<ConfirmResult> {
     const holdId = requireUuid(input.holdId, 'Hold');
     const patientId = requireUuid(input.patientId, 'Patient');
@@ -202,8 +219,8 @@ export class SchedulingService {
     const requestHash = sha256(canonicalJson({ op: 'confirm', holdId, patientId, token: input.token }));
     const now = clock(ctx);
 
-    try {
-      return await withTx(this.pool, async (c) => {
+    const confirm = async (c: PoolClient): Promise<ConfirmResult> => {
+        await this.checkPortalClinic(c, ctx);
         const replay = await beginIdempotent<ConfirmResult>(c, ctx.tenantId, input.idempotencyKey, requestHash);
         if (replay) return { ...replay, replayed: true };
 
@@ -214,7 +231,7 @@ export class SchedulingService {
           clinic_id: string; professional_id: string; service_id: string; start_at: Date; end_at: Date; occupied_until: Date;
           status: string; expires_at: Date; token_hash: string;
         }>(c, 'SELECT * FROM booking_holds WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [ctx.tenantId, holdId]);
-        if (!hold) throw notFound('Hold');
+        if (!hold || (ctx.clinicId && ctx.clinicId !== hold.clinic_id)) throw notFound('Hold');
 
         if (!safeEqualHex(sha256(input.token), hold.token_hash)) throw new DomainError('INVALID_TOKEN', 'Invalid confirmation token');
         if (hold.status === 'EXPIRED' || (hold.status === 'ACTIVE' && hold.expires_at.getTime() <= now.getTime())) {
@@ -244,6 +261,8 @@ export class SchedulingService {
           mapSlotConflict(e);
         }
         await c.query(`UPDATE booking_holds SET status = 'CONSUMED', appointment_id = $3 WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, holdId, appointmentId]);
+        await c.query(`UPDATE waitlist_entries SET status = 'BOOKED' WHERE tenant_id = $1 AND patient_id = $2 AND service_id = $3 AND clinic_id = $4 AND status IN ('WAITING','OFFERED')`,
+          [ctx.tenantId, patientId, hold.service_id, hold.clinic_id]);
         await audit(c, ctx, { action: 'appointment.confirmed', objectType: 'appointment', objectId: appointmentId, metadata: { holdId } });
         await outbox(c, ctx.tenantId, 'appointment', appointmentId, 'appointment.confirmed');
 
@@ -253,7 +272,10 @@ export class SchedulingService {
         };
         await c.query('UPDATE idempotency_keys SET response = $3 WHERE tenant_id = $1 AND key = $2', [ctx.tenantId, input.idempotencyKey, JSON.stringify(result)]);
         return result;
-      });
+    };
+    if (tx) return confirm(tx);
+    try {
+      return await withTx(this.pool, confirm);
     } catch (e) {
       if (isDomainError(e, 'IDEMPOTENCY_MISMATCH')) {
         // Evidence of a reused key with a different payload (TC-022); written outside the rolled-back transaction.
@@ -274,9 +296,10 @@ export class SchedulingService {
       await lockProfessionalAgenda(c, ctx.tenantId, pre.professional_id);
       const appt = await one<{ patient_id: string; status: string; start_at: Date; clinic_id: string; version: number }>(
         c, 'SELECT patient_id, status, start_at, clinic_id, version FROM appointments WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [ctx.tenantId, appointmentId]);
-      if (!appt) throw notFound('Appointment');
+      if (!appt || (ctx.clinicId && ctx.clinicId !== appt.clinic_id)) throw notFound('Appointment');
       // Do not reveal other patients' appointments (RN-007).
       if (ctx.actor.type === 'patient' && ctx.actor.id !== appt.patient_id) throw notFound('Appointment');
+      await this.checkPortalClinic(c, ctx);
 
       if (appt.status === 'CANCELLED') return { appointmentId, status: 'CANCELLED', alreadyCancelled: true }; // TC-040
       assertAppointmentTransition(appt.status as never, 'CANCELLED');

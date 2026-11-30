@@ -26,6 +26,8 @@ const HUMAN = [
   /\bhablar con (alguien|una persona|un humano|recepcion|la clinica|el doctor|la doctora)\b/, /\bpasame con\b/, /\bquiero hablar\b/,
 ];
 export const wantsHuman = (text: string): boolean => { const t = normalize(text); return HUMAN.some((r) => r.test(t)); };
+export const requestsAppointmentChange = (text: string): boolean =>
+  /\b(cancel\w*|reprogram\w*|(?:cambi\w*|mov\w*|modific\w*) (?:el |la |mi |de )?(?:turno|cita|horario))\b/.test(normalize(text));
 
 const AFFIRM = /^(si+|sii+|dale|ok|okey|oka|listo|joya|perfecto|confirmo|confirmar|confirmado|de acuerdo|adelante|buenisimo|genial)\b/;
 /** An explicit, unambiguous yes. Short, starts with an affirmative word and contains no negation. */
@@ -67,7 +69,18 @@ export function redactForLlm(text: string): string {
 }
 
 export const URGENCY_TEXT =
-  'Si lo que te pasa es una urgencia (dolor intenso, sangrado, hinchazón que avanza, golpe fuerte o dificultad para respirar o tragar), no esperes: acudí a una guardia o llamá a los servicios de emergencia de tu zona. Ya avisé a recepción para que lean tu mensaje y te respondan en cuanto puedan.';
+  'Si es una urgencia, acudí a una guardia o llamá al servicio de emergencias de tu zona. Dejé tu mensaje para recepción.';
 export const HANDOFF_TEXT = 'Te paso con recepción para que te ayuden. En cuanto puedan, te escriben por acá.';
 export const ERROR_TEXT = 'Tuve un problema técnico para ayudarte. Te paso con recepción para que te escriban por acá.';
 export const RELEASED_TEXT = 'Listo, no confirmé el turno y liberé el horario. ¿Querés que busque otras opciones?';
+
+/** Exact one-word replies to a reminder. Anything longer goes through the normal flow. */
+export const reminderReply = (text: string): 'CONFIRMED' | 'CANCEL_REQUESTED' | null => {
+  const t = normalize(text).replace(/[^a-z ]/g, '').trim();
+  if (/^(confirmo|si confirmo|confirmado|confirmo asistencia)$/.test(t)) return 'CONFIRMED';
+  if (/^(cancelo|no puedo ir|no voy a poder ir|no voy)$/.test(t)) return 'CANCEL_REQUESTED';
+  return null;
+};
+
+/** A lone digit 1-5 answering a satisfaction survey. */
+export const surveyScore = (text: string): number | null => { const m = /^s*([1-5])s*$/.exec(text); return m ? Number(m[1]) : null; };

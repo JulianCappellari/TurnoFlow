@@ -1,8 +1,9 @@
 import { assertValidTimezone, BLOCKING_APPOINTMENT_STATUSES, DomainError, type WeeklyRule } from '@turnoflow/domain';
 import { DateTime } from 'luxon';
 import type { Pool } from 'pg';
+import { normalizePhoneE164 } from '../directory/service.ts';
 import { audit, type Ctx } from '../scheduling/service.ts';
-import { lockProfessionalAgenda, one, pgCode, rows, withTx } from '../tx.ts';
+import { isUuid, lockProfessionalAgenda, one, pgCode, rows, withTx } from '../tx.ts';
 
 export interface ClinicSettings {
   name: string;
@@ -14,10 +15,50 @@ export interface ClinicSettings {
   maxBookingHorizonDays: number;
 }
 
+interface ReceptionPolicy {
+  hours: WeeklyRule[] | null;
+  emergencyPhone: string | null;
+  emergencyPhoneVerified: boolean;
+}
+
 const missing = () => new DomainError('NOT_FOUND', 'No se encontró el recurso en esta clínica.');
 
 export class AdminService {
   constructor(private readonly pool: Pool) {}
+
+  async reception(ctx: Ctx, clinicId: string): Promise<ReceptionPolicy> {
+    const policy = await one<ReceptionPolicy>(this.pool, `SELECT reception_hours AS hours, emergency_phone AS "emergencyPhone",
+      emergency_phone_verified_at IS NOT NULL AS "emergencyPhoneVerified"
+      FROM clinics WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, clinicId]);
+    if (!policy) throw missing();
+    return policy;
+  }
+
+  async saveReception(ctx: Ctx, clinicId: string, input: ReceptionPolicy): Promise<ReceptionPolicy> {
+    const hours = input.hours?.slice().sort((a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute) ?? null;
+    const phone = input.emergencyPhone?.trim() || null;
+    let emergencyPhone = phone;
+    if (phone && !/^\d{3}$/.test(phone)) {
+      try { emergencyPhone = normalizePhoneE164(phone); }
+      catch { throw new DomainError('VALIDATION', 'Ingresá un teléfono de guardia en formato internacional o un número de tres dígitos.'); }
+    }
+    if (input.emergencyPhoneVerified && !emergencyPhone) throw new DomainError('VALIDATION', 'Cargá un teléfono de guardia antes de marcarlo como verificado.');
+    if (hours?.some((rule, i) => i > 0 && hours[i - 1]!.weekday === rule.weekday && hours[i - 1]!.endMinute > rule.startMinute)) {
+      throw new DomainError('VALIDATION', 'Los tramos de recepción de un mismo día no pueden superponerse.');
+    }
+    return withTx(this.pool, async (c) => {
+      const policy = await one<ReceptionPolicy>(c, `UPDATE clinics SET reception_hours = $3, emergency_phone = $4,
+        emergency_phone_verified_at = CASE WHEN NOT $5::boolean THEN NULL WHEN emergency_phone = $4
+          THEN COALESCE(emergency_phone_verified_at, now()) ELSE now() END, updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 RETURNING reception_hours AS hours, emergency_phone AS "emergencyPhone",
+          emergency_phone_verified_at IS NOT NULL AS "emergencyPhoneVerified"`,
+      [ctx.tenantId, clinicId, hours && JSON.stringify(hours), emergencyPhone, input.emergencyPhoneVerified]);
+      if (!policy) throw missing();
+      await audit(c, ctx, { action: 'clinic.reception_updated', objectType: 'clinic', objectId: clinicId,
+        metadata: { configured: hours !== null, emergencyPhoneVerified: policy.emergencyPhoneVerified } });
+      return policy;
+    });
+  }
 
   async settings(ctx: Ctx, clinicId: string) {
     const clinic = await one<ClinicSettings>(this.pool, `SELECT name, timezone, booking_min_notice_min AS "bookingMinNoticeMin",
@@ -34,7 +75,11 @@ export class AdminService {
     const exceptions = await rows<{ id: string; kind: string; startsAt: Date; endsAt: Date; professionalId: string | null }>(this.pool,
       `SELECT id, kind, starts_at AS "startsAt", ends_at AS "endsAt", professional_id AS "professionalId" FROM schedule_exceptions
        WHERE tenant_id = $1 AND clinic_id = $2 AND ends_at > now() ORDER BY starts_at LIMIT 100`, [ctx.tenantId, clinicId]);
-    return { clinic, professionals, services, exceptions };
+    const overrides = await rows<{ professionalId: string; serviceId: string; durationMin: number | null; bufferMin: number | null }>(this.pool,
+      `SELECT ps.professional_id AS "professionalId", ps.service_id AS "serviceId", ps.duration_min AS "durationMin", ps.buffer_min AS "bufferMin"
+         FROM professional_services ps JOIN professionals p ON p.tenant_id = ps.tenant_id AND p.id = ps.professional_id
+        WHERE ps.tenant_id = $1 AND p.clinic_id = $2 AND (ps.duration_min IS NOT NULL OR ps.buffer_min IS NOT NULL)`, [ctx.tenantId, clinicId]);
+    return { clinic, professionals, services, exceptions, overrides };
   }
 
   async updateClinic(ctx: Ctx, clinicId: string, input: ClinicSettings): Promise<void> {
@@ -74,9 +119,10 @@ export class AdminService {
         : await one<{ id: string }>(c, `INSERT INTO professionals (tenant_id, clinic_id, name, specialty, active)
             VALUES ($1,$2,$3,$4,$5) RETURNING id`, values);
       if (!result) throw missing();
-      await c.query('DELETE FROM professional_services WHERE tenant_id = $1 AND professional_id = $2', [ctx.tenantId, result.id]);
+      // Keeps per-practice overrides of the assignments that stay.
+      await c.query('DELETE FROM professional_services WHERE tenant_id = $1 AND professional_id = $2 AND NOT (service_id = ANY($3::uuid[]))', [ctx.tenantId, result.id, serviceIds]);
       await c.query(`INSERT INTO professional_services (tenant_id, professional_id, service_id)
-        SELECT $1, $2, service_id FROM unnest($3::uuid[]) AS service_id`, [ctx.tenantId, result.id, serviceIds]);
+        SELECT $1, $2, service_id FROM unnest($3::uuid[]) AS service_id ON CONFLICT DO NOTHING`, [ctx.tenantId, result.id, serviceIds]);
       await c.query(`UPDATE booking_holds SET status = 'RELEASED' WHERE tenant_id = $1 AND professional_id = $2
         AND status = 'ACTIVE' AND (NOT $3 OR NOT (service_id = ANY($4::uuid[])))`, [ctx.tenantId, result.id, p.active, serviceIds]);
       await audit(c, ctx, { action: id ? 'professional.updated' : 'professional.created', objectType: 'professional', objectId: result.id });
@@ -163,5 +209,17 @@ export class AdminService {
       return time.toJSDate();
     };
     return { startsAt: parse(startsLocal), endsAt: parse(endsLocal) };
+  }
+
+  /** Per professional duration/buffer for one practice. Existing appointments keep their stored interval. */
+  async setServiceOverride(ctx: Ctx, professionalId: string, serviceId: string, durationMin: number | null, bufferMin: number | null): Promise<void> {
+    if ((durationMin !== null && (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 1440)) || (bufferMin !== null && (!Number.isInteger(bufferMin) || bufferMin < 0 || bufferMin > 1440))) {
+      throw new DomainError('VALIDATION', 'Duración o pausa fuera de rango.');
+    }
+    if (!isUuid(professionalId) || !isUuid(serviceId)) throw new DomainError('NOT_FOUND', 'No se encontró la asignación.');
+    const r = await this.pool.query('UPDATE professional_services SET duration_min = $4, buffer_min = $5 WHERE tenant_id = $1 AND professional_id = $2 AND service_id = $3',
+      [ctx.tenantId, professionalId, serviceId, durationMin, bufferMin]);
+    if (!r.rowCount) throw new DomainError('NOT_FOUND', 'No se encontró la asignación.');
+    await audit(this.pool, ctx, { action: 'service_override.set', objectType: 'professional', objectId: professionalId, metadata: { serviceId, durationMin, bufferMin } });
   }
 }

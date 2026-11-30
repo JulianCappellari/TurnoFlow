@@ -19,7 +19,10 @@ export interface RecordResult { stored: number; duplicates: number; unmapped: nu
 
 interface Account { tenant_id: string; clinic_id: string }
 const findAccount = (pool: Pool, phoneNumberId: string) =>
-  one<Account>(pool, `SELECT tenant_id, clinic_id FROM channel_accounts WHERE provider = $1 AND external_account_ref = $2 AND status = 'ACTIVE'`, [PROVIDER, phoneNumberId]);
+  one<Account>(pool, `SELECT a.tenant_id, a.clinic_id FROM channel_accounts a
+    JOIN tenants t ON t.id = a.tenant_id AND t.status = 'ACTIVE'
+    JOIN clinics k ON (k.tenant_id, k.id) = (a.tenant_id, a.clinic_id) AND k.status = 'ACTIVE'
+    WHERE a.provider = $1 AND a.external_account_ref = $2 AND a.status = 'ACTIVE'`, [PROVIDER, phoneNumberId]);
 
 /**
  * Durable first step of the webhook (RF-016/017): persist and return, nothing else. The tenant comes from OUR mapping of the

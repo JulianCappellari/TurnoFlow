@@ -1,4 +1,6 @@
 export { migrate, schemaReady } from './migrate.ts';
+export * from './security/credentials.ts';
+export { validatePostgresUrl } from './security/postgres.ts';
 export { isUuid, withTx } from './tx.ts';
 export * from './scheduling/service.ts';
 export * from './directory/service.ts';
@@ -15,3 +17,7 @@ export * from './admin/service.ts';
 export * from './operations/service.ts';
 export * from './privacy/service.ts';
 export * from './privacy/export.ts';
+export * from './growth/service.ts';
+export * from './public/service.ts';
+export * from './webhooks/service.ts';
+export * from './portal/service.ts';

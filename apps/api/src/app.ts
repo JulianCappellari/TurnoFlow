@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { availabilityQuery, availabilityResponse, confirmBody, confirmResponse, holdBody, holdResponse } from '@turnoflow/contracts';
 import { DomainError, isDomainError } from '@turnoflow/domain';
-import { AdminService, ClinicFactsService, DirectoryService, IdentityService, InboxService, OperationsService, PrivacyService, SchedulingService, SupportService, TenantExportService, isUuid, schemaReady, type Ctx } from '@turnoflow/db';
+import { AdminService, ClinicFactsService, DirectoryService, GrowthService, IntegrationService, PortalService, PublicBookingService, IdentityService, InboxService, OperationsService, PrivacyService, SchedulingService, SupportService, TenantExportService, WHATSAPP_CONSENT_SOURCES, isUuid, schemaReady, type Ctx } from '@turnoflow/db';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -13,6 +13,9 @@ import { registerWhatsAppWebhook, type WhatsAppConfig } from './whatsapp.ts';
 import { can, verifySessionToken, type Permission, type Session } from './auth.ts';
 import type { IdentityConfig } from './identity.ts';
 import { documented, registerOpenApi } from './openapi.ts';
+import { registerGrowthRoutes } from './growth.ts';
+import { registerPortalRoutes } from './portal.ts';
+import type { PortalCredentials, Seal } from '@turnoflow/db';
 
 export interface AppOptions {
   pool: Pool;
@@ -26,6 +29,9 @@ export interface AppOptions {
   now?: () => Date;
   logger?: boolean;
   trustProxyHops?: 1;
+  deliverySeal?: Seal;
+  portalCredentials?: PortalCredentials;
+  publicBookingRateKey?: Buffer;
 }
 
 declare module 'fastify' {
@@ -53,8 +59,11 @@ const settingsBody = z.object({ name: shortName, timezone: z.string().trim().min
 const professionalBody = z.object({ name: shortName, specialty: z.string().trim().max(120).nullable(),
   active: z.boolean(), serviceIds: z.array(uuid).max(100) }).strict();
 const serviceBody = z.object({ name: shortName, active: z.boolean(), durationMin: z.int().min(1).max(1440), bufferMin: z.int().min(0).max(1440) }).strict();
-const weeklyBody = z.object({ rules: z.array(z.object({ weekday: z.int().min(1).max(7), startMinute: z.int().min(0).max(1439), endMinute: z.int().min(1).max(1440) })
-  .strict().refine((r) => r.startMinute < r.endMinute)).max(100) }).strict();
+const weeklyRules = z.array(z.object({ weekday: z.int().min(1).max(7), startMinute: z.int().min(0).max(1439), endMinute: z.int().min(1).max(1440) })
+  .strict().refine((r) => r.startMinute < r.endMinute)).max(100);
+const weeklyBody = z.object({ rules: weeklyRules }).strict();
+const receptionBody = z.object({ hours: weeklyRules.nullable(), emergencyPhone: z.string().trim().min(3).max(30).nullable(),
+  emergencyPhoneVerified: z.boolean() }).strict();
 const localMinute = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const exceptionBody = z.object({ professionalId: uuid.optional(), kind: z.enum(['HOLIDAY', 'ABSENCE', 'BLOCK']), startsLocal: localMinute, endsLocal: localMinute }).strict();
 const createClinicBody = z.object({ name: shortName, timezone: z.string().trim().min(1).max(80) }).strict();
@@ -65,7 +74,12 @@ const agentBody = z.object({ enabled: z.boolean() }).strict();
 const attendanceBody = z.object({ status: z.enum(['IN_PROGRESS', 'COMPLETED', 'NO_SHOW']) }).strict();
 const nameBody = z.object({ fullName: shortName }).strict();
 const privacyBody = z.object({ patientId: uuid, type: z.enum(['ACCESS', 'RECTIFICATION', 'ERASURE', 'EXPORT']) }).strict();
+const privacyExportBody = z.object({ identityVerified: z.literal(true) }).strict();
+const privacyCompleteBody = z.object({ fulfilled: z.literal(true) }).strict();
 const optOutBody = z.object({ optOut: z.boolean() }).strict();
+const whatsappConsentBody = z.object({ source: z.enum(WHATSAPP_CONSENT_SOURCES), expresslyGranted: z.literal(true) }).strict();
+const whatsappConsentResponse = z.object({ granted: z.boolean(), optOut: z.boolean(), recordedAt: z.iso.datetime().nullable(),
+  source: z.enum([...WHATSAPP_CONSENT_SOURCES, 'STAFF_OPT_OUT']).nullable(), version: z.string().nullable() });
 const budgetBody = z.object({ budgetUsdMicros: z.int().min(1).max(1_000_000_000_000).nullable() }).strict();
 const okResponse = z.object({ ok: z.literal(true) });
 
@@ -269,6 +283,12 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   });
   const manage = { preHandler: guard('clinic.manage') };
   const clinicPath = `${v1}/clinics/:clinicId`;
+  const receptionPath = `${clinicPath}/reception`;
+  app.get(receptionPath, documented(manage, 'Consultar el horario de recepción y el teléfono de guardia', { response: receptionBody }), async (req) =>
+    clinicAdmin.reception(ctxOf(req), clinicParams.parse(req.params).clinicId));
+  app.put(receptionPath, documented(manage, 'Guardar el horario de recepción y verificar el teléfono de guardia', {
+    body: receptionBody, response: receptionBody,
+  }), async (req) => clinicAdmin.saveReception(ctxOf(req), clinicParams.parse(req.params).clinicId, receptionBody.parse(req.body)));
   app.post(`${v1}/clinics`, documented(manage, 'Crear una sede', { body: createClinicBody, status: 201 }), async (req, reply) => {
     const { name, timezone } = createClinicBody.parse(req.body);
     return reply.status(201).send(await clinicAdmin.createClinic(ctxOf(req), name, timezone));
@@ -322,6 +342,13 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     idParams.parse(req.params).id, professionalBody.parse(req.body)));
   app.post(`${v1}/services`, documented(manage, 'Crear prestación', { body: serviceBody, status: 201 }), async (req, reply) => reply.status(201).send(await clinicAdmin.saveService(ctxOf(req), null, serviceBody.parse(req.body))));
   app.put(`${v1}/services/:id`, documented(manage, 'Actualizar prestación', { body: serviceBody }), async (req) => clinicAdmin.saveService(ctxOf(req), idParams.parse(req.params).id, serviceBody.parse(req.body)));
+  const overrideBody = z.object({ durationMin: z.int().min(1).max(1440).nullable(), bufferMin: z.int().min(0).max(1440).nullable() }).strict();
+  app.put(`${v1}/professionals/:id/services/:serviceId`, documented(manage, 'Ajustar duración y pausa de una práctica para un profesional', { body: overrideBody, response: okResponse }), async (req) => {
+    const p = z.object({ id: uuid, serviceId: uuid }).parse(req.params);
+    const b = overrideBody.parse(req.body);
+    await clinicAdmin.setServiceOverride(ctxOf(req), p.id, p.serviceId, b.durationMin, b.bufferMin);
+    return { ok: true };
+  });
   app.get(`${v1}/professionals/:id/schedule`, documented(manage, 'Consultar horario semanal'), async (req) => ({ rules: await clinicAdmin.weekly(ctxOf(req), idParams.parse(req.params).id) }));
   app.put(`${v1}/professionals/:id/schedule`, documented(manage, 'Reemplazar horario semanal', { body: weeklyBody }), async (req) => clinicAdmin.replaceWeekly(ctxOf(req), idParams.parse(req.params).id, weeklyBody.parse(req.body).rules));
   app.post(`${clinicPath}/schedule-exceptions`, documented(manage, 'Crear bloqueo o feriado', { body: exceptionBody, status: 201 }), async (req, reply) => {
@@ -418,9 +445,27 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     await privacy.setOptOut(ctxOf(req), idParams.parse(req.params).id, optOutBody.parse(req.body).optOut);
     return { ok: true };
   });
+  app.get(`${v1}/patients/:id/whatsapp-consent`, documented(manage, 'Consultar autorización de contacto por WhatsApp', { response: whatsappConsentResponse }), async (req) =>
+    privacy.whatsappConsent(ctxOf(req), idParams.parse(req.params).id));
+  app.put(`${v1}/patients/:id/whatsapp-consent`, documented(manage, 'Registrar autorización expresa de contacto por WhatsApp', { body: whatsappConsentBody, response: okResponse }), async (req) => {
+    await privacy.setWhatsAppConsent(ctxOf(req), idParams.parse(req.params).id, whatsappConsentBody.parse(req.body).source);
+    return { ok: true };
+  });
   app.get(`${v1}/privacy/requests`, documented(manage, 'Listar solicitudes de privacidad'), async (req) => ({ requests: await privacy.list(ctxOf(req)) }));
   app.post(`${v1}/privacy/requests/:id/review`, documented(manage, 'Iniciar revisión de una solicitud', { response: okResponse }), async (req) => {
     await privacy.startReview(ctxOf(req), idParams.parse(req.params).id);
+    return { ok: true };
+  });
+  app.post(`${v1}/privacy/requests/:id/export`, documented({ ...manage, config: { rateLimit: { max: 6, timeWindow: '1 minute' } } },
+    'Descargar datos administrativos del paciente tras verificar su identidad', { attachment: true, body: privacyExportBody }), async (req, reply) => {
+    privacyExportBody.parse(req.body);
+    const data = await privacy.prepareSubjectExport(ctxOf(req), idParams.parse(req.params).id);
+    return reply.header('content-disposition', 'attachment; filename="turnoflow-paciente.json"').send(data);
+  });
+  app.post(`${v1}/privacy/requests/:id/complete`, documented(manage, 'Cerrar una solicitud de privacidad atendida', { response: okResponse,
+    body: privacyCompleteBody }), async (req) => {
+    privacyCompleteBody.parse(req.body);
+    await privacy.completeReview(ctxOf(req), idParams.parse(req.params).id);
     return { ok: true };
   });
   app.get(`${v1}/exports/tenant`, documented({ preHandler: guard() }, 'Descargar exportación administrativa como titular', { attachment: true }), async (req, reply) => {
@@ -465,6 +510,12 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
   app.post(`${v1}/inbox/conversations/:id/messages`, documented({ preHandler: guard('inbox.takeover') }, 'Enviar una respuesta humana', { body: messageBody, status: 201 }), async (req, reply) =>
     reply.status(201).send(await inbox.sendHumanMessage(ctxOf(req), { conversationId: idParams.parse(req.params).id, body: messageBody.parse(req.body).body })));
+
+  const originKey = opts.publicBookingRateKey ?? randomBytes(32);
+  const fingerprintOrigin = (ip: string) => createHmac('sha256', originKey).update(`public-booking:${ip}`).digest('hex');
+  registerGrowthRoutes(app, new GrowthService(opts.pool), new PublicBookingService(opts.pool), new IntegrationService(opts.pool, { seal: opts.deliverySeal }), svc, guard, ctxOf, fingerprintOrigin, opts.now);
+
+  registerPortalRoutes(app, new PortalService(opts.pool, opts.portalCredentials), guard, ctxOf, opts.now);
 
   return app;
 }

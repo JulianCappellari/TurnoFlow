@@ -1,4 +1,4 @@
-import type { ConversationMode } from '@turnoflow/domain';
+import type { ConversationMode, WeeklyRule } from '@turnoflow/domain';
 import type { Pool, PoolClient } from 'pg';
 import { isUuid, one, rows } from '../tx.ts';
 
@@ -6,7 +6,9 @@ import { isUuid, one, rows } from '../tx.ts';
 export interface AgentConversation {
   id: string; clinicId: string; patientId: string | null; mode: ConversationMode; version: number;
   agentState: Record<string, unknown>;
-  clinic: { name: string; timezone: string; agentEnabled: boolean; cancellationNoticeMin: number; bookingMinNoticeMin: number };
+  databaseNow: Date;
+  clinic: { name: string; timezone: string; agentEnabled: boolean; cancellationNoticeMin: number; bookingMinNoticeMin: number;
+    receptionHours: WeeklyRule[] | null; verifiedEmergencyPhone: string | null };
 }
 export interface AgentMessage { id: string; direction: 'IN' | 'OUT'; senderKind: string; body: string; createdAt: Date }
 
@@ -15,14 +17,20 @@ export async function getConversationForAgent(pool: Pool, tenantId: string, conv
   const r = await one<{
     id: string; clinic_id: string; patient_id: string | null; mode: ConversationMode; version: number; agent_state: Record<string, unknown>;
     name: string; timezone: string; agent_enabled: boolean; cancellation_notice_min: number; booking_min_notice_min: number;
+    database_now: Date; reception_hours: WeeklyRule[] | null; verified_emergency_phone: string | null;
   }>(pool,
-    `SELECT c.id, c.clinic_id, c.patient_id, c.mode, c.version, c.agent_state, k.name, k.timezone, k.agent_enabled, k.cancellation_notice_min, k.booking_min_notice_min
-       FROM conversations c JOIN clinics k ON k.tenant_id = c.tenant_id AND k.id = c.clinic_id
+    `SELECT c.id, c.clinic_id, c.patient_id, c.mode, c.version, c.agent_state, k.name, k.timezone, k.agent_enabled,
+            k.cancellation_notice_min, k.booking_min_notice_min, now() AS database_now, k.reception_hours,
+            CASE WHEN k.emergency_phone_verified_at IS NOT NULL THEN k.emergency_phone END AS verified_emergency_phone
+       FROM conversations c JOIN clinics k ON k.tenant_id = c.tenant_id AND k.id = c.clinic_id AND k.status = 'ACTIVE'
+       JOIN tenants t ON t.id = c.tenant_id AND t.status = 'ACTIVE'
       WHERE c.tenant_id = $1 AND c.id = $2`, [tenantId, conversationId]);
   if (!r) return null;
   return {
     id: r.id, clinicId: r.clinic_id, patientId: r.patient_id, mode: r.mode, version: r.version, agentState: r.agent_state ?? {},
-    clinic: { name: r.name, timezone: r.timezone, agentEnabled: r.agent_enabled, cancellationNoticeMin: r.cancellation_notice_min, bookingMinNoticeMin: r.booking_min_notice_min },
+    databaseNow: r.database_now,
+    clinic: { name: r.name, timezone: r.timezone, agentEnabled: r.agent_enabled, cancellationNoticeMin: r.cancellation_notice_min,
+      bookingMinNoticeMin: r.booking_min_notice_min, receptionHours: r.reception_hours, verifiedEmergencyPhone: r.verified_emergency_phone },
   };
 }
 

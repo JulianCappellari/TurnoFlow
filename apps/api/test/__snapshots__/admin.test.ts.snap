@@ -431,6 +431,154 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Cancelar cita",
       },
     },
+    "/api/v1/appointments/{id}/reschedule": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirmationToken": {
+                    "maxLength": 200,
+                    "minLength": 10,
+                    "type": "string",
+                  },
+                  "holdId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "holdId",
+                  "confirmationToken",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Reprogramar un turno a un horario reservado provisoriamente",
+      },
+    },
+    "/api/v1/audit/integrity": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Verificar la cadena de integridad de la auditoría",
+      },
+    },
     "/api/v1/auth/config": {
       "get": {
         "responses": {
@@ -1674,6 +1822,175 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Reservar provisoriamente un horario",
       },
     },
+    "/api/v1/booking-requests/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "contactVerified": {
+                    "const": true,
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "contactVerified",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Aprobar una solicitud y reservar el turno",
+      },
+    },
+    "/api/v1/booking-requests/{id}/reject": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Rechazar una solicitud",
+      },
+    },
     "/api/v1/catalog": {
       "get": {
         "parameters": [
@@ -2300,6 +2617,308 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Publicar dirección",
       },
     },
+    "/api/v1/clinics/{clinicId}/booking-requests": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Listar solicitudes del formulario público",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/metrics": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar métricas de la sede",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/portal": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar el portal del paciente",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "enabled",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Activar o pausar el portal del paciente",
+      },
+    },
     "/api/v1/clinics/{clinicId}/professionals": {
       "post": {
         "parameters": [
@@ -2541,6 +3160,648 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Actualizar profesional",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/public-booking": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar el formulario público",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "enabled",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Activar o pausar el formulario público",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/reception": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "emergencyPhone": {
+                      "anyOf": [
+                        {
+                          "maxLength": 30,
+                          "minLength": 3,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "emergencyPhoneVerified": {
+                      "type": "boolean",
+                    },
+                    "hours": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "endMinute": {
+                                "maximum": 1440,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                              "startMinute": {
+                                "maximum": 1439,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "weekday": {
+                                "maximum": 7,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                            },
+                            "required": [
+                              "weekday",
+                              "startMinute",
+                              "endMinute",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "hours",
+                    "emergencyPhone",
+                    "emergencyPhoneVerified",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar el horario de recepción y el teléfono de guardia",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "emergencyPhone": {
+                    "anyOf": [
+                      {
+                        "maxLength": 30,
+                        "minLength": 3,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                  "emergencyPhoneVerified": {
+                    "type": "boolean",
+                  },
+                  "hours": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "endMinute": {
+                              "maximum": 1440,
+                              "minimum": 1,
+                              "type": "integer",
+                            },
+                            "startMinute": {
+                              "maximum": 1439,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "weekday": {
+                              "maximum": 7,
+                              "minimum": 1,
+                              "type": "integer",
+                            },
+                          },
+                          "required": [
+                            "weekday",
+                            "startMinute",
+                            "endMinute",
+                          ],
+                          "type": "object",
+                        },
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                },
+                "required": [
+                  "hours",
+                  "emergencyPhone",
+                  "emergencyPhoneVerified",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "emergencyPhone": {
+                      "anyOf": [
+                        {
+                          "maxLength": 30,
+                          "minLength": 3,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "emergencyPhoneVerified": {
+                      "type": "boolean",
+                    },
+                    "hours": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "endMinute": {
+                                "maximum": 1440,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                              "startMinute": {
+                                "maximum": 1439,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "weekday": {
+                                "maximum": 7,
+                                "minimum": 1,
+                                "type": "integer",
+                              },
+                            },
+                            "required": [
+                              "weekday",
+                              "startMinute",
+                              "endMinute",
+                            ],
+                            "type": "object",
+                          },
+                          "maxItems": 100,
+                          "type": "array",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                  },
+                  "required": [
+                    "hours",
+                    "emergencyPhone",
+                    "emergencyPhoneVerified",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Guardar el horario de recepción y verificar el teléfono de guardia",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/reminders": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar los recordatorios de turnos",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                  },
+                  "leadMin": {
+                    "maximum": 10080,
+                    "minimum": 60,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "enabled",
+                  "leadMin",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Configurar los recordatorios de turnos",
       },
     },
     "/api/v1/clinics/{clinicId}/schedule-exceptions": {
@@ -2942,6 +4203,331 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Actualizar configuración de sede",
       },
     },
+    "/api/v1/clinics/{clinicId}/surveys": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar las encuestas de satisfacción",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "enabled",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Activar o pausar las encuestas de satisfacción",
+      },
+    },
+    "/api/v1/clinics/{clinicId}/waitlist": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Listar la lista de espera",
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "patientId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "priority": {
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "professionalId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "serviceId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "patientId",
+                  "serviceId",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Anotar a un paciente en la lista de espera",
+      },
+    },
     "/api/v1/exports/tenant": {
       "get": {
         "parameters": [
@@ -3001,6 +4587,174 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Descargar exportación administrativa como titular",
+      },
+    },
+    "/api/v1/ext/appointments": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "API externa: turnos (solo identificadores)",
+      },
+    },
+    "/api/v1/ext/availability": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "serviceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "API externa: horarios libres",
       },
     },
     "/api/v1/inbox/conversations": {
@@ -3530,6 +5284,496 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Reintentar un evento entrante",
       },
     },
+    "/api/v1/integrations/keys": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Listar claves de API",
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "name",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Crear una clave de API de solo lectura",
+      },
+    },
+    "/api/v1/integrations/keys/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Revocar una clave de API",
+      },
+    },
+    "/api/v1/integrations/webhooks": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Listar destinos de webhooks",
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "format": "uri",
+                    "maxLength": 500,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "url",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Registrar un destino de webhooks",
+      },
+    },
+    "/api/v1/integrations/webhooks/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Quitar un destino de webhooks",
+      },
+    },
+    "/api/v1/integrations/webhooks/{id}/rotate": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Rotar la clave de firma de un webhook",
+      },
+    },
     "/api/v1/metrics/operations": {
       "get": {
         "parameters": [
@@ -3887,6 +6131,92 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Dar de alta un paciente",
       },
     },
+    "/api/v1/patients/import": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csv": {
+                    "maxLength": 500000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "dryRun": {
+                    "default": false,
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "csv",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Importar pacientes desde un CSV (nombre, telefono)",
+      },
+    },
     "/api/v1/patients/{id}": {
       "patch": {
         "parameters": [
@@ -3976,6 +6306,97 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Rectificar el nombre de un paciente",
+      },
+    },
+    "/api/v1/patients/{id}/notes": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "body",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Agregar una nota administrativa (nunca clínica)",
       },
     },
     "/api/v1/patients/{id}/opt-out": {
@@ -4145,6 +6566,1065 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
         "summary": "Registrar preferencia de envíos automáticos",
       },
     },
+    "/api/v1/patients/{id}/profile": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar la ficha administrativa del paciente",
+      },
+    },
+    "/api/v1/patients/{id}/tags": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "tags": {
+                    "items": {
+                      "maxLength": 24,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "maxItems": 10,
+                    "type": "array",
+                  },
+                },
+                "required": [
+                  "tags",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Reemplazar las etiquetas del paciente",
+      },
+    },
+    "/api/v1/patients/{id}/whatsapp-consent": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "granted": {
+                      "type": "boolean",
+                    },
+                    "optOut": {
+                      "type": "boolean",
+                    },
+                    "recordedAt": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "IN_PERSON",
+                            "WRITTEN",
+                            "INBOUND_WHATSAPP",
+                            "STAFF_OPT_OUT",
+                          ],
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "version": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                  },
+                  "required": [
+                    "granted",
+                    "optOut",
+                    "recordedAt",
+                    "source",
+                    "version",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Consultar autorización de contacto por WhatsApp",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expresslyGranted": {
+                    "const": true,
+                    "type": "boolean",
+                  },
+                  "source": {
+                    "enum": [
+                      "IN_PERSON",
+                      "WRITTEN",
+                      "INBOUND_WHATSAPP",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "source",
+                  "expresslyGranted",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Registrar autorización expresa de contacto por WhatsApp",
+      },
+    },
+    "/api/v1/portal/me": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Datos básicos del paciente en el portal",
+      },
+    },
+    "/api/v1/portal/me/appointments": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Mis turnos próximos",
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "professionalId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "serviceId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "startsAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "professionalId",
+                  "serviceId",
+                  "startsAt",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Reservar un turno propio",
+      },
+    },
+    "/api/v1/portal/me/appointments/{id}/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Cancelar mi turno",
+      },
+    },
+    "/api/v1/portal/me/attendance": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Confirmar mi asistencia",
+      },
+    },
+    "/api/v1/portal/me/availability": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "serviceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Horarios libres",
+      },
+    },
+    "/api/v1/portal/me/logout": {
+      "post": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Salir del portal",
+      },
+    },
+    "/api/v1/portal/me/services": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Prácticas disponibles",
+      },
+    },
+    "/api/v1/portal/{clinicId}/code": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "phone": {
+                    "maxLength": 30,
+                    "minLength": 7,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "phone",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Pedir un código de acceso por WhatsApp (público)",
+      },
+    },
+    "/api/v1/portal/{clinicId}/session": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "pattern": "^\\d{6}$",
+                    "type": "string",
+                  },
+                  "phone": {
+                    "maxLength": 30,
+                    "minLength": 7,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "phone",
+                  "code",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Ingresar al portal con el código (público)",
+      },
+    },
     "/api/v1/privacy/requests": {
       "get": {
         "responses": {
@@ -4284,6 +7764,195 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Registrar una solicitud de privacidad",
+      },
+    },
+    "/api/v1/privacy/requests/{id}/complete": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "fulfilled": {
+                    "const": true,
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "fulfilled",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Cerrar una solicitud de privacidad atendida",
+      },
+    },
+    "/api/v1/privacy/requests/{id}/export": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "identityVerified": {
+                    "const": true,
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "identityVerified",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Descarga de exportación administrativa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Descargar datos administrativos del paciente tras verificar su identidad",
       },
     },
     "/api/v1/privacy/requests/{id}/review": {
@@ -4539,6 +8208,608 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Reemplazar horario semanal",
+      },
+    },
+    "/api/v1/professionals/{id}/services/{serviceId}": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "path",
+            "name": "serviceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "bufferMin": {
+                    "anyOf": [
+                      {
+                        "maximum": 1440,
+                        "minimum": 0,
+                        "type": "integer",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                  "durationMin": {
+                    "anyOf": [
+                      {
+                        "maximum": 1440,
+                        "minimum": 1,
+                        "type": "integer",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                },
+                "required": [
+                  "durationMin",
+                  "bufferMin",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Ajustar duración y pausa de una práctica para un profesional",
+      },
+    },
+    "/api/v1/public/clinics/{clinicId}/availability": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "serviceId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Consultar horarios libres (público)",
+      },
+    },
+    "/api/v1/public/clinics/{clinicId}/catalog": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Consultar prácticas de la sede (público)",
+      },
+    },
+    "/api/v1/public/clinics/{clinicId}/requests": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clinicId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "fullName": {
+                    "maxLength": 120,
+                    "minLength": 2,
+                    "type": "string",
+                  },
+                  "phone": {
+                    "maxLength": 30,
+                    "minLength": 7,
+                    "type": "string",
+                  },
+                  "professionalId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "serviceId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string",
+                  },
+                  "startsAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "serviceId",
+                  "professionalId",
+                  "startsAt",
+                  "fullName",
+                  "phone",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [],
+        "summary": "Pedir un turno desde el sitio (público)",
+      },
+    },
+    "/api/v1/reply-templates": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Listar plantillas de respuesta",
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "shortcut": {
+                    "maxLength": 21,
+                    "minLength": 2,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "shortcut",
+                  "body",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Guardar una plantilla de respuesta",
+      },
+    },
+    "/api/v1/reply-templates/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Borrar una plantilla de respuesta",
       },
     },
     "/api/v1/services": {
@@ -4817,6 +9088,85 @@ exports[`keeps the fully configured OpenAPI contract stable 1`] = `
           },
         ],
         "summary": "Consultar el estado de colas como soporte",
+      },
+    },
+    "/api/v1/waitlist/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+            },
+          },
+          {
+            "in": "header",
+            "name": "X-Turnoflow-Request",
+            "required": true,
+            "schema": {
+              "const": "1",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "ok",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Operación exitosa",
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string",
+                    },
+                    "detail": {
+                      "type": "string",
+                    },
+                    "status": {
+                      "type": "integer",
+                    },
+                    "title": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "title",
+                    "status",
+                    "detail",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Error de la API",
+          },
+        },
+        "security": [
+          {
+            "staffSession": [],
+          },
+        ],
+        "summary": "Quitar a un paciente de la lista de espera",
       },
     },
     "/api/v1/webhooks/whatsapp": {
