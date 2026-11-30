@@ -21,7 +21,11 @@ Current scope: **P0 only**. Build order follows spec 24.1: database + scheduling
 
 With Node 24 and Docker Desktop running, `npm ci` then `npm run dev:demo` starts PostgreSQL, creates and seeds the synthetic database, and starts the API, panel and worker on loopback. Open `http://127.0.0.1:35181` and paste the demo owner token printed in the terminal. Ctrl+C stops the application processes. PostgreSQL remains available for the next run.
 
+Open [Simulador de WhatsApp](http://127.0.0.1:35181/simulador) to send messages as a fictional patient and see delivered replies. To book a test appointment, send `Quiero un turno para una consulta`, pick an offered number and reply `sí`. Then check Agenda in the panel. The simulator and its local HTTP endpoint use the demo database and simulated providers. See [the runbook](docs/RUNBOOKS.md#simulador-de-whatsapp) for testing a human handoff and calling the endpoint directly.
+
 The [packaging guide](docs/PACKAGING.md) covers the Docker build, migration job and readiness endpoints. The existing panel is documented in [PRODUCT.md](apps/web/PRODUCT.md) and [DESIGN.md](apps/web/DESIGN.md).
+
+For an authorized sandbox, the packaging guide also covers the configuration template and `npm run setup:check`. The check validates settings and Docker Compose without starting services.
 
 ```powershell
 npm ci              # Node 24 (see .nvmrc)
