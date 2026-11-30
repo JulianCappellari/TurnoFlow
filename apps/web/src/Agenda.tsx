@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, type Api, type AgendaItem, type Catalog } from './api.ts';
+import { ApiError, type Api, type AgendaItem, type Catalog, type Slot } from './api.ts';
 import { Alert, Dialog, STATUS_LABEL, initials } from './ui.tsx';
-import { dayRange, formatDateTimeLong, formatTime, minutesOfDay, todayIn } from './time.ts';
+import { addDays, dayRange, formatDateTimeLong, formatTime, minutesOfDay, todayIn } from './time.ts';
 
 const HOUR_PX = 72;
 const LEGEND: [string, string][] = [
@@ -103,7 +103,7 @@ export function Agenda({ client, catalog, day, professionalId, version, canCance
       </div>
       {selected && (
         <AppointmentDialog
-          client={client} item={selected} tz={tz} professionalName={selected.professionalName}
+          client={client} clinicId={catalog.clinic.id} item={selected} tz={tz} professionalName={selected.professionalName}
           canCancel={canCancel} onClose={() => setSelected(null)} onUnauthorized={onUnauthorized}
           onCancelled={(msg) => { setSelected(null); onChanged(msg); }}
         />
@@ -112,11 +112,14 @@ export function Agenda({ client, catalog, day, professionalId, version, canCance
   );
 }
 
-function AppointmentDialog({ client, item, tz, professionalName, canCancel, onClose, onUnauthorized, onCancelled }: {
-  client: Api; item: AgendaItem; tz: string; professionalName: string; canCancel: boolean;
+function AppointmentDialog({ client, clinicId, item, tz, professionalName, canCancel, onClose, onUnauthorized, onCancelled }: {
+  client: Api; clinicId: string; item: AgendaItem; tz: string; professionalName: string; canCancel: boolean;
   onClose: () => void; onUnauthorized: () => void; onCancelled: (message: string) => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveDay, setMoveDay] = useState(() => addDays(todayIn(tz), 1));
+  const [slots, setSlots] = useState<Slot[] | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -128,6 +131,29 @@ function AppointmentDialog({ client, item, tz, professionalName, canCancel, onCl
       cancelButton.current?.focus();
     }
   }, [asking]);
+
+  useEffect(() => {
+    if (!moving || !moveDay) return;
+    const ctl = new AbortController();
+    setSlots(null);
+    const { from, to } = dayRange(moveDay, tz);
+    client.availability(clinicId, item.serviceId, from, to, item.professionalId, ctl.signal).then((r) => setSlots(r.slots), (e: Error) => {
+      if (e.name !== 'AbortError') { setError(e.message); setSlots([]); }
+    });
+    return () => ctl.abort();
+  }, [client, clinicId, item.serviceId, item.professionalId, moving, moveDay, tz]);
+
+  async function moveTo(slot: Slot) {
+    setBusy(true); setError('');
+    try {
+      const hold = await client.hold(slot.professionalId, item.serviceId, slot.startsAt);
+      await client.reschedule(item.id, hold.holdId, hold.confirmationToken);
+      onCancelled(`Turno de ${item.patientName} reprogramado.`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return onUnauthorized();
+      setError((e as Error).message); setBusy(false);
+    }
+  }
 
   async function cancel() {
     setBusy(true); setError('');
@@ -171,7 +197,22 @@ function AppointmentDialog({ client, item, tz, professionalName, canCancel, onCl
           <button type="button" className="btn" disabled={busy} onClick={() => void attendance('COMPLETED')}>Marcar atendido</button>
         </div>
       )}
-      {canCancel && item.status === 'CONFIRMED' && !asking && (
+      {canCancel && item.status === 'CONFIRMED' && !asking && !moving && (
+        <div className="row end"><button type="button" className="btn" onClick={() => setMoving(true)}>Reprogramar…</button></div>
+      )}
+      {moving && (
+        <div className="stack">
+          <p><strong>Elegí el nuevo horario.</strong> El turno actual se libera recién cuando el nuevo queda confirmado.</p>
+          <label>Día <input type="date" value={moveDay} min={todayIn(tz)} onChange={(e) => setMoveDay(e.target.value)} /></label>
+          {slots === null ? <p role="status" className="muted">Buscando horarios…</p> : slots.length === 0 ? <p>No hay horarios libres ese día.</p> : (
+            <div className="row" role="group" aria-label="Horarios disponibles">
+              {slots.map((s) => <button key={s.startsAt} type="button" className="btn" disabled={busy} onClick={() => void moveTo(s)}>{formatTime(s.startsAt, tz)}</button>)}
+            </div>
+          )}
+          <div className="row end"><button type="button" className="btn" onClick={() => setMoving(false)} disabled={busy}>Volver</button></div>
+        </div>
+      )}
+      {canCancel && item.status === 'CONFIRMED' && !asking && !moving && (
         <div className="row end"><button ref={cancelButton} type="button" className="btn danger-outline" onClick={() => setAsking(true)}>Cancelar turno…</button></div>
       )}
       {asking && (

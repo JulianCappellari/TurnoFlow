@@ -11,6 +11,7 @@ export interface AgendaItem {
 }
 export interface Patient { id: string; fullName: string; phone: string }
 export type PrivacyRequestType = 'ACCESS' | 'RECTIFICATION' | 'ERASURE' | 'EXPORT';
+export interface WhatsAppConsent { granted: boolean; optOut: boolean; recordedAt: string | null; source: string | null; version: string | null }
 export interface PrivacyRequest { id: string; type: PrivacyRequestType; status: string; patientName: string | null; createdAt: string }
 export interface ClinicSettings {
   name: string; timezone: string; bookingMinNoticeMin: number; cancellationNoticeMin: number;
@@ -19,12 +20,14 @@ export interface ClinicSettings {
 export interface ProfessionalSettings { name: string; specialty: string | null; active: boolean; serviceIds: string[] }
 export interface ServiceSettings { name: string; durationMin: number; bufferMin: number; active: boolean }
 export interface WeeklyRule { weekday: number; startMinute: number; endMinute: number }
+export interface ReceptionPolicy { hours: WeeklyRule[] | null; emergencyPhone: string | null; emergencyPhoneVerified: boolean }
 export type BlockKind = 'HOLIDAY' | 'ABSENCE' | 'BLOCK';
 export interface AdminSettings {
   clinic: ClinicSettings;
   professionals: (ProfessionalSettings & { id: string })[];
   services: (ServiceSettings & { id: string })[];
   exceptions: { id: string; kind: BlockKind; startsAt: string; endsAt: string; professionalId: string | null }[];
+  overrides: { professionalId: string; serviceId: string; durationMin: number | null; bufferMin: number | null }[];
 }
 interface ScheduleChange { affectedAppointments: { id: string; startsAt: string }[]; releasedHolds: number }
 export interface OperationsSummary {
@@ -105,11 +108,14 @@ export const api = (token: string) => ({
   searchPatients: (q: string, signal?: AbortSignal) => request<{ patients: Patient[] }>(token, `/api/v1/patients?${qs({ q })}`, { signal }),
   createPatient: (fullName: string, phone: string) => request<Patient>(token, '/api/v1/patients', { method: 'POST', body: { fullName, phone } }),
   updatePatientName: (id: string, fullName: string) => request<Patient>(token, `/api/v1/patients/${id}`, { method: 'PATCH', body: { fullName } }),
-  patientOptOut: (id: string, signal: AbortSignal) => request<{ optOut: boolean }>(token, `/api/v1/patients/${id}/opt-out`, { signal }),
+  whatsappConsent: (id: string, signal?: AbortSignal) => request<WhatsAppConsent>(token, `/api/v1/patients/${id}/whatsapp-consent`, { signal }),
+  grantWhatsAppConsent: (id: string, source: string) => request<{ ok: true }>(token, `/api/v1/patients/${id}/whatsapp-consent`, { method: 'PUT', body: { source, expresslyGranted: true } }),
   updateOptOut: (id: string, optOut: boolean) => request<{ ok: true }>(token, `/api/v1/patients/${id}/opt-out`, { method: 'PUT', body: { optOut } }),
   requestPrivacy: (patientId: string, type: PrivacyRequestType) => request<{ id: string }>(token, '/api/v1/privacy/requests', { method: 'POST', body: { patientId, type } }),
   privacyRequests: () => request<{ requests: PrivacyRequest[] }>(token, '/api/v1/privacy/requests'),
   reviewPrivacy: (id: string) => request<{ ok: true }>(token, `/api/v1/privacy/requests/${id}/review`, { method: 'POST' }),
+  completePrivacy: (id: string) => request<{ ok: true }>(token, `/api/v1/privacy/requests/${id}/complete`, { method: 'POST', body: { fulfilled: true } }),
+  downloadPatientExport: async (id: string) => (await fetchApi(token, `/api/v1/privacy/requests/${id}/export`, { method: 'POST', body: { identityVerified: true } })).blob(),
   downloadTenant: async () => (await fetchApi(token, '/api/v1/exports/tenant')).blob(),
   hold: (professionalId: string, serviceId: string, startsAt: string) =>
     request<Hold>(token, '/api/v1/booking-holds', { method: 'POST', body: { professionalId, serviceId, startsAt } satisfies CreateHold }),
@@ -146,12 +152,68 @@ export const api = (token: string) => ({
   setAgent: (clinicId: string, enabled: boolean) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/agent`, { method: 'PUT', body: { enabled } }),
   retryIncident: (id: string) => request<{ ok: true }>(token, `/api/v1/incidents/inbox/${id}/retry`, { method: 'POST' }),
   agentAddress: (clinicId: string) => request<{ draft: AddressFact | null; published: AddressFact | null }>(token, `/api/v1/clinics/${clinicId}/agent-address`),
+  reception: (clinicId: string) => request<ReceptionPolicy>(token, `/api/v1/clinics/${clinicId}/reception`),
+  saveReception: (clinicId: string, body: ReceptionPolicy) => request<ReceptionPolicy>(token, `/api/v1/clinics/${clinicId}/reception`, { method: 'PUT', body }),
   saveAgentAddress: (clinicId: string, address: string) => request<{ id: string }>(token,
     `/api/v1/clinics/${clinicId}/agent-address`, { method: 'PUT', body: { address } }),
   publishAgentAddress: (clinicId: string, id: string) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/agent-address/${id}/publish`, { method: 'POST' }),
+  metrics: (clinicId: string, from: Date, to: Date) =>
+    request<ClinicMetrics>(token, `/api/v1/clinics/${clinicId}/metrics?${qs({ from: from.toISOString(), to: to.toISOString() })}`),
+  reminders: (clinicId: string) => request<{ enabled: boolean; leadMin: number }>(token, `/api/v1/clinics/${clinicId}/reminders`),
+  saveReminders: (clinicId: string, enabled: boolean, leadMin: number) =>
+    request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/reminders`, { method: 'PUT', body: { enabled, leadMin } }),
+  waitlist: (clinicId: string) => request<{ entries: WaitlistEntry[] }>(token, `/api/v1/clinics/${clinicId}/waitlist`),
+  addWaitlist: (clinicId: string, patientId: string, serviceId: string, priority: number) =>
+    request<{ id: string }>(token, `/api/v1/clinics/${clinicId}/waitlist`, { method: 'POST', body: { patientId, serviceId, priority } }),
+  removeWaitlist: (id: string) => request<{ ok: true }>(token, `/api/v1/waitlist/${id}`, { method: 'DELETE' }),
+  templates: () => request<{ templates: ReplyTemplate[] }>(token, '/api/v1/reply-templates'),
+  saveTemplate: (shortcut: string, body: string) => request<{ id: string }>(token, '/api/v1/reply-templates', { method: 'PUT', body: { shortcut, body } }),
+  deleteTemplate: (id: string) => request<{ ok: true }>(token, `/api/v1/reply-templates/${id}`, { method: 'DELETE' }),
+  importPatients: (csv: string, dryRun: boolean) => request<ImportReport>(token, '/api/v1/patients/import', { method: 'POST', body: { csv, dryRun } }),
+  profile: (id: string) => request<PatientProfileData>(token, `/api/v1/patients/${id}/profile`),
+  addNote: (id: string, body: string) => request<{ id: string }>(token, `/api/v1/patients/${id}/notes`, { method: 'POST', body: { body } }),
+  setTags: (id: string, tags: string[]) => request<{ tags: string[] }>(token, `/api/v1/patients/${id}/tags`, { method: 'PUT', body: { tags } }),
+  reschedule: (id: string, holdId: string, confirmationToken: string) =>
+    request<{ appointmentId: string; startsAt: string }>(token, `/api/v1/appointments/${id}/reschedule`, { method: 'POST', body: { holdId, confirmationToken } }),
+  portal: (clinicId: string) => request<{ enabled: boolean }>(token, `/api/v1/clinics/${clinicId}/portal`),
+  savePortal: (clinicId: string, enabled: boolean) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/portal`, { method: 'PUT', body: { enabled } }),
+  setOverride: (professionalId: string, serviceId: string, durationMin: number | null, bufferMin: number | null) =>
+    request<{ ok: true }>(token, `/api/v1/professionals/${professionalId}/services/${serviceId}`, { method: 'PUT', body: { durationMin, bufferMin } }),
+  apiKeys: () => request<{ keys: ApiKey[] }>(token, '/api/v1/integrations/keys'),
+  createApiKey: (name: string) => request<{ id: string; key: string }>(token, '/api/v1/integrations/keys', { method: 'POST', body: { name } }),
+  revokeApiKey: (id: string) => request<{ ok: true }>(token, `/api/v1/integrations/keys/${id}`, { method: 'DELETE' }),
+  webhooks: () => request<{ endpoints: WebhookEndpoint[] }>(token, '/api/v1/integrations/webhooks'),
+  createWebhook: (url: string) => request<{ id: string; secret: string }>(token, '/api/v1/integrations/webhooks', { method: 'POST', body: { url } }),
+  rotateWebhook: (id: string) => request<{ id: string; secret: string }>(token, `/api/v1/integrations/webhooks/${id}/rotate`, { method: 'POST', body: {} }),
+  deleteWebhook: (id: string) => request<{ ok: true }>(token, `/api/v1/integrations/webhooks/${id}`, { method: 'DELETE' }),
+  surveys: (clinicId: string) => request<{ enabled: boolean }>(token, `/api/v1/clinics/${clinicId}/surveys`),
+  saveSurveys: (clinicId: string, enabled: boolean) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/surveys`, { method: 'PUT', body: { enabled } }),
+  publicBooking: (clinicId: string) => request<{ enabled: boolean }>(token, `/api/v1/clinics/${clinicId}/public-booking`),
+  savePublicBooking: (clinicId: string, enabled: boolean) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/public-booking`, { method: 'PUT', body: { enabled } }),
+  bookingRequests: (clinicId: string) => request<{ requests: BookingRequest[] }>(token, `/api/v1/clinics/${clinicId}/booking-requests`),
+  approveRequest: (id: string) => request<{ appointmentId: string }>(token, `/api/v1/booking-requests/${id}/approve`, { method: 'POST', body: { contactVerified: true } }),
+  rejectRequest: (id: string) => request<{ ok: true }>(token, `/api/v1/booking-requests/${id}/reject`, { method: 'POST', body: {} }),
+  auditIntegrity: () => request<{ checked: number; firstBroken: number | null }>(token, '/api/v1/audit/integrity'),
   withdrawAgentAddress: (clinicId: string, id: string) => request<{ ok: true }>(token, `/api/v1/clinics/${clinicId}/agent-address/${id}`, { method: 'DELETE' }),
 });
 export type Api = ReturnType<typeof api>;
+
+export interface ClinicMetrics {
+  booked: number; bookedByAgent: number; completed: number; noShow: number; cancelled: number; noShowRate: number | null;
+  remindersSent: number; remindersConfirmed: number; cancelRequested: number; waitlistWaiting: number; waitlistOffered: number;
+  waitlistBooked: number; handoffs: number; medianReceptionResponseSec: number | null; surveyAnswers: number; surveyAverage: number | null;
+}
+export interface WaitlistEntry { id: string; patientId: string; patientName: string; serviceName: string; priority: number; status: string }
+export interface PatientProfileData {
+  id: string; fullName: string; phone: string; tags: string[]; optOut: boolean;
+  appointments: { id: string; startsAt: string; status: string; service: string; professional: string }[];
+  notes: { id: string; body: string; createdBy: string; createdAt: string }[];
+}
+export interface ApiKey { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null }
+export interface WebhookEndpoint { id: string; url: string; active: boolean; createdAt: string }
+export interface BookingRequest { id: string; serviceName: string; professionalName: string; startsAt: string; fullName: string; phone: string }
+export interface ReplyTemplate { id: string; shortcut: string; body: string }
+export interface ImportReport { total: number; created: number; duplicates: number; invalid: { line: number; reason: string }[] }
 
 export interface SupabaseConfig { url: string; publishableKey: string }
 export interface MembershipChoice { tenantId: string; name: string }

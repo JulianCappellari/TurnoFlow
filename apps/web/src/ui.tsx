@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { CalendarCheck2, X, type LucideIcon } from 'lucide-react';
 
 /** Modal built on <dialog>: native focus trap, Esc to close, focus restored to the trigger. */
@@ -52,3 +52,24 @@ export function EmptyState({ icon: Glyph, title, children }: { icon: LucideIcon;
 
 export const initials = (name: string): string =>
   name.replace(/^(dr\.?|dra\.?)\s+/i, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
+
+/** Accessible on/off control (role="switch") with a title and a short explanation, used for per-clinic features. */
+export function SwitchRow({ title, description, checked, disabled, onChange }: { title: string; description: string; checked: boolean; disabled?: boolean; onChange: (next: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="switch-row">
+      <label className="switch-text" htmlFor={id}><strong id={`${id}-t`}>{title}</strong><span id={`${id}-d`} className="muted">{description}</span></label>
+      <input id={id} type="checkbox" role="switch" className="switch" aria-labelledby={`${id}-t`} aria-describedby={`${id}-d`} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    </div>
+  );
+}
+
+export function Stat({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: 'good' | 'warn' }) {
+  return (
+    <div className={tone ? `stat ${tone}` : 'stat'}>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      {hint && <dd className="stat-hint">{hint}</dd>}
+    </div>
+  );
+}

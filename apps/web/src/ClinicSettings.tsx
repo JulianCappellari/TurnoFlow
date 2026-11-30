@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, type AdminSettings, type Api, type BlockKind, type WeeklyRule } from './api.ts';
+import { ApiError, type AdminSettings, type Api, type BlockKind, type ReceptionPolicy, type WeeklyRule } from './api.ts';
 import { formatDateTimeLong } from './time.ts';
 
 const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
@@ -8,6 +8,53 @@ const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}
 const clockMinute = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 type EditableRule = Omit<WeeklyRule, 'endMinute'> & { end: string };
+const editableRules = (rules: WeeklyRule[]): EditableRule[] => rules.map(({ endMinute, ...rule }) => ({ ...rule, end: clock(endMinute) }));
+const ruleValues = (rules: EditableRule[]): WeeklyRule[] => rules.map(({ end, ...rule }) => ({ ...rule, endMinute: clockMinute(end) }));
+
+function WeeklyFields({ rules, onChange }: { rules: EditableRule[]; onChange: (rules: EditableRule[]) => void }) {
+  const changeRule = (index: number, change: Partial<EditableRule>) =>
+    onChange(rules.map((rule, i) => i === index ? { ...rule, ...change } : rule));
+  return <>
+    {rules.map((rule, i) => <div className="fields" key={i}>
+      <label>Día <select value={rule.weekday} onChange={(e) => changeRule(i, { weekday: Number(e.target.value) })}>
+        {days.map((day, j) => <option key={day} value={j + 1}>{day}</option>)}
+      </select></label>
+      <label>Desde <input type="time" value={clock(rule.startMinute)} required onChange={(e) => {
+        if (e.target.value) changeRule(i, { startMinute: clockMinute(e.target.value) });
+      }} /></label>
+      <label>Hasta <input value={rule.end} placeholder="HH:MM" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" required
+        onChange={(e) => changeRule(i, { end: e.target.value })} /></label>
+      <button className="btn" type="button" onClick={() => onChange(rules.filter((_, j) => i !== j))}>Quitar tramo</button>
+    </div>)}
+    <button className="btn" type="button" disabled={rules.length >= 100}
+      onClick={() => onChange([...rules, { weekday: 1, startMinute: 540, end: '13:00' }])}>Agregar tramo</button>
+  </>;
+}
+
+function ReceptionForm({ policy, busy, onSave }: { policy: ReceptionPolicy; busy: boolean; onSave: (policy: ReceptionPolicy) => void }) {
+  const [enabled, setEnabled] = useState(policy.hours !== null);
+  const [rules, setRules] = useState(() => editableRules(policy.hours ?? []));
+  const [phone, setPhone] = useState(policy.emergencyPhone ?? '');
+  const [verified, setVerified] = useState(policy.emergencyPhoneVerified);
+  return <form onSubmit={(e) => {
+    e.preventDefault();
+    onSave({ hours: enabled ? ruleValues(rules) : null, emergencyPhone: phone.trim() || null, emergencyPhoneVerified: verified });
+  }}>
+    <fieldset disabled={busy}>
+      <legend>Horario de recepción y guardia</legend>
+      <label><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Configurar horario de recepción</label>
+      {enabled && <>
+        <p className="muted">Los días sin tramos quedan fuera del horario. Usá la hora local de la sede.</p>
+        <WeeklyFields rules={rules} onChange={setRules} />
+      </>}
+      <label>Teléfono de guardia <input type="tel" value={phone} maxLength={30} autoComplete="off"
+        onChange={(e) => { setPhone(e.target.value); setVerified(false); }} /></label>
+      <p className="muted">Usá el formato internacional o un número local de emergencia de tres dígitos.</p>
+      <label><input type="checkbox" checked={verified} disabled={!phone.trim()} onChange={(e) => setVerified(e.target.checked)} /> Verifiqué el teléfono de guardia</label>
+      <button className="btn primary" type="submit">Guardar recepción</button>
+    </fieldset>
+  </form>;
+}
 
 export function NewClinic({ client, onCreated, onUnauthorized }: { client: Api; onCreated: (id: string) => void; onUnauthorized: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -36,6 +83,8 @@ export function NewClinic({ client, onCreated, onUnauthorized }: { client: Api; 
   </form>;
 }
 
+import { ServiceOverrides } from './ServiceOverrides.tsx';
+
 export function ClinicSettings({ client, clinicId, onSaved, onUnauthorized }: {
   client: Api; clinicId: string; onSaved: () => void; onUnauthorized: () => void;
 }) {
@@ -51,11 +100,12 @@ export function ClinicSettings({ client, clinicId, onSaved, onUnauthorized }: {
   const [notice, setNotice] = useState('');
   const [removeId, setRemoveId] = useState('');
   const [address, setAddress] = useState<Awaited<ReturnType<Api['agentAddress']>> | null>(null);
+  const [reception, setReception] = useState<ReceptionPolicy | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([client.settings(clinicId), client.agentAddress(clinicId)]).then(([settings, fact]) => {
-      if (active) { setData(settings); setAddress(fact); }
+    Promise.all([client.settings(clinicId), client.agentAddress(clinicId), client.reception(clinicId)]).then(([settings, fact, receptionPolicy]) => {
+      if (active) { setData(settings); setAddress(fact); setReception(receptionPolicy); }
     }, (e: Error) => {
       if (!active) return;
       if (e instanceof ApiError && e.status === 401) return onUnauthorized();
@@ -123,6 +173,9 @@ export function ClinicSettings({ client, clinicId, onSaved, onUnauthorized }: {
             <button className="btn primary" type="submit">Guardar sede</button>
           </fieldset>
         </form>
+
+        {reception && <ReceptionForm key={JSON.stringify(reception)} policy={reception} busy={busy}
+          onSave={(policy) => void run(async () => setReception(await client.saveReception(clinicId, policy)), 'Guardaste la configuración de recepción.')} />}
 
         {address && <form key={address.draft?.id ?? address.published?.id ?? 'address'} onSubmit={(e) => submit(e, async (f) => {
           await client.saveAgentAddress(clinicId, text(f, 'address'));
@@ -193,10 +246,11 @@ export function ClinicSettings({ client, clinicId, onSaved, onUnauthorized }: {
           </fieldset>
         </form>
 
-        <form onSubmit={(e) => submit(e, async (f) => {
-          const saved = (rules ?? []).map((_, i) => ({ weekday: Number(f.get(`day-${i}`)),
-            startMinute: clockMinute(text(f, `start-${i}`)), endMinute: clockMinute(text(f, `end-${i}`)) }));
-          setAffected((await client.replaceWeekly(scheduleId, saved)).affectedAppointments);
+        {professional && <ServiceOverrides key={`overrides-${profId}`} data={data} professionalId={profId} busy={busy}
+          onSave={(sid, duration, buffer) => void run(async () => { await client.setOverride(profId, sid, duration, buffer); }, 'Guardaste la duración para este profesional.')} />}
+
+        <form onSubmit={(e) => submit(e, async () => {
+          setAffected((await client.replaceWeekly(scheduleId, ruleValues(rules ?? []))).affectedAppointments);
         }, 'Guardaste el horario semanal.')}>
           <fieldset disabled={busy}>
             <legend>Horario semanal</legend>
@@ -204,23 +258,12 @@ export function ClinicSettings({ client, clinicId, onSaved, onUnauthorized }: {
               const id = e.target.value;
               setScheduleId(id);
               setRules(null);
-              if (id) void run(async () => setRules((await client.weekly(id)).rules.map(({ endMinute, ...rule }) => ({ ...rule, end: clock(endMinute) }))));
+              if (id) void run(async () => setRules(editableRules((await client.weekly(id)).rules)));
             }}>
               <option value="">Elegí un profesional</option>{data.professionals.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select></label>
             {rules && <>
-              {rules.map((r, i) => <div className="fields" key={`${scheduleId}-${i}`}>
-                <label>Día <select name={`day-${i}`} value={r.weekday} onChange={(e) => setRules(rules.map((rule, j) => j === i ? { ...rule, weekday: Number(e.target.value) } : rule))}>
-                  {days.map((day, j) => <option key={day} value={j + 1}>{day}</option>)}
-                </select></label>
-                <label>Desde <input name={`start-${i}`} type="time" value={clock(r.startMinute)} required onChange={(e) => {
-                  if (e.target.value) setRules(rules.map((rule, j) => j === i ? { ...rule, startMinute: clockMinute(e.target.value) } : rule));
-                }} /></label>
-                <label>Hasta <input name={`end-${i}`} value={r.end} placeholder="HH:MM" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" required
-                  onChange={(e) => setRules(rules.map((rule, j) => j === i ? { ...rule, end: e.target.value } : rule))} /></label>
-                <button className="btn" type="button" onClick={() => setRules(rules.filter((_, j) => j !== i))}>Quitar tramo</button>
-              </div>)}
-              <button className="btn" type="button" disabled={rules.length >= 100} onClick={() => setRules([...rules, { weekday: 1, startMinute: 540, end: '13:00' }])}>Agregar tramo</button>
+              <WeeklyFields rules={rules} onChange={setRules} />
               <button className="btn primary" type="submit">Guardar horario</button>
             </>}
           </fieldset>

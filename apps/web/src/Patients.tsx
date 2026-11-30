@@ -1,8 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, type Api, type Patient, type PrivacyRequest, type PrivacyRequestType } from './api.ts';
+import { ApiError, type Api, type Patient, type PrivacyRequest, type PrivacyRequestType, type WhatsAppConsent } from './api.ts';
 import { formatDateTimeLong } from './time.ts';
+import { PatientProfile } from './PatientProfile.tsx';
 
 const requestLabels: Record<PrivacyRequestType, string> = { ACCESS: 'Acceso', RECTIFICATION: 'Rectificación', ERASURE: 'Supresión', EXPORT: 'Exportación' };
+const consentSources = { IN_PERSON: 'En persona', WRITTEN: 'Por escrito', INBOUND_WHATSAPP: 'Por WhatsApp' };
+
+function download(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function Patients({ client, canReview, canExport, timezone, onUnauthorized }: {
   client: Api; canReview: boolean; canExport: boolean; timezone: string; onUnauthorized: () => void;
@@ -15,13 +26,13 @@ export function Patients({ client, canReview, canExport, timezone, onUnauthorize
   const [requests, setRequests] = useState<PrivacyRequest[] | null>(null);
   const [revision, setRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
-  const [preference, setPreference] = useState<{ patientId: string; optOut: boolean } | null>(null);
+  const [preference, setPreference] = useState<(WhatsAppConsent & { patientId: string }) | null>(null);
   const patientId = selected?.id;
   useEffect(() => {
     if (!canReview || !patientId) return;
     const controller = new AbortController();
-    client.patientOptOut(patientId, controller.signal).then(({ optOut }) => {
-      if (!controller.signal.aborted) setPreference({ patientId, optOut });
+    client.whatsappConsent(patientId, controller.signal).then((consent) => {
+      if (!controller.signal.aborted) setPreference({ patientId, ...consent });
     }, (e: Error) => {
       if (controller.signal.aborted) return;
       if (e instanceof ApiError && e.status === 401) return onUnauthorized();
@@ -71,6 +82,7 @@ export function Patients({ client, canReview, canExport, timezone, onUnauthorize
       {items?.length ? <ul className="results">{items.map((p) => <li key={p.id}>
         <button type="button" disabled={busy} onClick={() => setSelected(p)}><strong>{p.fullName}</strong><span>{p.phone}</span></button>
       </li>)}</ul> : null}
+      {selected && <PatientProfile key={`profile-${selected.id}`} client={client} patientId={selected.id} timezone={timezone} onUnauthorized={onUnauthorized} />}
       {selected && <form key={selected.id} onSubmit={(e) => void run(e, async (f) => {
         const updated = await client.updatePatientName(selected.id, String(f.get('name')));
         setItems(items?.map((p) => p.id === updated.id ? updated : p) ?? null);
@@ -84,18 +96,31 @@ export function Patients({ client, canReview, canExport, timezone, onUnauthorize
           <button className="btn" type="button" onClick={() => setSelected(null)}>Cancelar</button>
         </fieldset>
       </form>}
-      {canReview && selected && preference?.patientId === selected.id && <form onSubmit={(e) => void run(e, async () => {
-        const optOut = !preference.optOut;
-        await client.updateOptOut(selected.id, optOut);
-        setPreference({ patientId: selected.id, optOut });
-        setNotice(optOut ? 'Registraste la baja de envíos automáticos.' : 'Quitaste la baja de envíos automáticos.');
-      })}>
-        <fieldset disabled={busy}>
-          <legend>Preferencia de envíos automáticos</legend>
-          <p>{preference.optOut ? 'Baja registrada.' : 'Sin baja registrada.'}</p>
-          <button className="btn" type="submit">{preference.optOut ? 'Quitar baja' : 'Registrar baja'}</button>
-        </fieldset>
-      </form>}
+      {canReview && selected && preference?.patientId === selected.id && <fieldset disabled={busy} key={`whatsapp-${selected.id}`}>
+        <legend>Contacto por WhatsApp</legend>
+        <p>{preference.optOut ? 'Baja registrada.' : preference.granted ? 'Contacto autorizado.' : 'Sin autorización para iniciar mensajes.'}
+          {preference.recordedAt && ` · ${formatDateTimeLong(preference.recordedAt, timezone)}`}
+        </p>
+        {!preference.granted && <form className="stack" onSubmit={(e) => void run(e, async (fields) => {
+          await client.grantWhatsAppConsent(selected.id, String(fields.get('source')));
+          setPreference({ patientId: selected.id, ...await client.whatsappConsent(selected.id) });
+          setNotice('Registraste la autorización de contacto.');
+        })}>
+          <label className="field">Medio de autorización <select name="source" defaultValue="" required>
+            <option value="" disabled>Elegí un medio</option>
+            {Object.entries(consentSources).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select></label>
+          <label className="inline"><input type="checkbox" required /> El paciente autorizó expresamente los avisos de la clínica por WhatsApp.</label>
+          <div><button className="btn primary" type="submit">Registrar autorización</button></div>
+        </form>}
+        {!preference.optOut && <form onSubmit={(e) => void run(e, async () => {
+          await client.updateOptOut(selected.id, true);
+          setPreference({ patientId: selected.id, ...await client.whatsappConsent(selected.id) });
+          setNotice('Registraste la baja de envíos automáticos.');
+        })}>
+          <button className="btn" type="submit">Registrar baja</button>
+        </form>}
+      </fieldset>}
       {selected && <form onSubmit={(e) => void run(e, async (f) => {
         await client.requestPrivacy(selected.id, String(f.get('kind')) as PrivacyRequestType);
         setNotice('Registraste la solicitud para revisión.');
@@ -129,23 +154,34 @@ export function Patients({ client, canReview, canExport, timezone, onUnauthorize
       {canReview && <section><h2>Solicitudes de privacidad</h2>
         {requests === null && !error && <p role="status">Cargando solicitudes…</p>}
         {requests?.length === 0 && <p>No hay solicitudes pendientes.</p>}
-        {requests?.map((r) => <form key={r.id} onSubmit={(e) => void run(e, async () => {
-          await client.reviewPrivacy(r.id);
-          setNotice('La solicitud quedó en revisión.');
-          setRevision((v) => v + 1);
-        })} className="summary">
-          {requestLabels[r.type]} · {r.patientName ?? 'Paciente no disponible'} · {formatDateTimeLong(r.createdAt, timezone)} · {' '}
-          {r.status === 'OPEN' ? <button className="btn" type="submit" disabled={busy}>Iniciar revisión</button> : <span>En revisión</span>}
-        </form>)}
+        {requests?.map((r) => <fieldset key={r.id} disabled={busy}>
+          <legend>{requestLabels[r.type]} · {r.patientName ?? 'Paciente no disponible'}</legend>
+          <p>{formatDateTimeLong(r.createdAt, timezone)} · {r.status === 'OPEN' ? 'Pendiente' : 'En revisión'}</p>
+          {r.status === 'OPEN' ? <form onSubmit={(e) => void run(e, async () => {
+            await client.reviewPrivacy(r.id);
+            setNotice('La solicitud quedó en revisión.');
+            setRevision((v) => v + 1);
+          })}><button className="btn" type="submit">Iniciar revisión</button></form> : <>
+            {(r.type === 'ACCESS' || r.type === 'EXPORT') && <form className="stack" onSubmit={(e) => void run(e, async () => {
+              download(await client.downloadPatientExport(r.id), 'turnoflow-paciente.json');
+              setNotice('Preparaste el archivo administrativo del paciente.');
+            })}>
+              <label className="inline"><input type="checkbox" required /> Verifiqué la identidad de quien hizo la solicitud.</label>
+              <div><button className="btn" type="submit">Descargar datos del paciente</button></div>
+            </form>}
+            {r.type === 'ERASURE' ? <p className="muted">Pendiente de un procedimiento de supresión aprobado.</p> : <form className="stack" onSubmit={(e) => void run(e, async () => {
+              await client.completePrivacy(r.id);
+              setNotice('Cerraste la solicitud como atendida.');
+              setRevision((v) => v + 1);
+            })}>
+              <label className="inline"><input type="checkbox" required /> {r.type === 'RECTIFICATION' ? 'Verifiqué la identidad y apliqué la rectificación.' : 'Entregué la información a la persona verificada.'}</label>
+              <div><button className="btn" type="submit">Cerrar solicitud</button></div>
+            </form>}
+          </>}
+        </fieldset>)}
       </section>}
       {canExport && <form onSubmit={(e) => void run(e, async () => {
-        const file = await client.downloadTenant();
-        const url = URL.createObjectURL(file);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'turnoflow-export.json';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        download(await client.downloadTenant(), 'turnoflow-export.json');
         setExporting(false);
         setNotice('Preparaste la exportación administrativa.');
       })}>

@@ -7,13 +7,15 @@ import { StaffAccess } from './StaffAccess.tsx';
 import { SupportPanel } from './SupportPanel.tsx';
 import { ClinicSettings, NewClinic } from './ClinicSettings.tsx';
 import { Operations } from './Operations.tsx';
+import { Growth } from './Growth.tsx';
+import { Integrations } from './Integrations.tsx';
 import { Patients } from './Patients.tsx';
 import { addDays, formatDayLong, todayIn, tzLabel } from './time.ts';
 import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from 'motion/react';
-import { Activity, CalendarDays, ChevronLeft, ChevronRight, LogOut, MessagesSquare, Plus, Settings, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
+import { Activity, CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight, LogOut, MessagesSquare, Plus, Settings, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
 import { Logo } from './ui.tsx';
 
-type View = 'agenda' | 'inbox' | 'staff' | 'settings' | 'operations' | 'patients';
+type View = 'agenda' | 'inbox' | 'staff' | 'settings' | 'operations' | 'patients' | 'growth';
 
 const KEY = 'turnoflow.token';
 const StaffLogin = lazy(() => import('./StaffLogin.tsx'));
@@ -161,6 +163,7 @@ function Panel({ token, staffRole, onLogout, onUnauthorized = onLogout }: { toke
     { id: 'patients', label: 'Pacientes', Icon: UsersRound, show: canBook },
     { id: 'staff', label: 'Equipo', Icon: ShieldCheck, show: canManageStaff },
     { id: 'settings', label: 'Configuración', Icon: Settings, show: canConfigure },
+    { id: 'growth', label: 'Gestión', Icon: ChartNoAxesCombined, show: canConfigure },
     { id: 'operations', label: 'Operación', Icon: Activity, show: canConfigure },
   ];
 
@@ -226,7 +229,10 @@ function Panel({ token, staffRole, onLogout, onUnauthorized = onLogout }: { toke
             <section className="inbox-main settings-panel" aria-label="Nueva sede">
               <NewClinic client={client} onCreated={createdClinic} onUnauthorized={onUnauthorized} />
             </section>
+            <Integrations client={client} timezone={tz} onUnauthorized={onUnauthorized} />
           </div>
+        ) : view === 'growth' ? (
+          <div className="view" key="growth"><Growth client={client} clinicId={clinicId} services={catalog.services} onUnauthorized={onUnauthorized} /></div>
         ) : view === 'operations' ? (
           <div className="view" key="operations"><Operations client={client} timezone={tz} canSetBudget={role === 'owner'} onUnauthorized={onUnauthorized} /></div>
         ) : view === 'patients' ? (
