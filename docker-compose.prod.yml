@@ -25,6 +25,9 @@ services:
       SUPABASE_URL: ${SUPABASE_URL:?Configure the Supabase project URL}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Configure the Supabase publishable key}
       WEB_ORIGIN: ${WEB_ORIGIN:?Configure the HTTPS browser origin}
+      TURNOFLOW_DELIVERY_PUBLIC_KEY: ${TURNOFLOW_DELIVERY_PUBLIC_KEY:-}
+      TURNOFLOW_PORTAL_VERIFIER_KEY: ${TURNOFLOW_PORTAL_VERIFIER_KEY:-}
+      TURNOFLOW_PUBLIC_BOOKING_RATE_KEY: ${TURNOFLOW_PUBLIC_BOOKING_RATE_KEY:?Configure the shared rate-limiting key}
       TRUST_PROXY_HOPS: "1"
     depends_on:
       migrate:
@@ -45,6 +48,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Configure the runtime database URL}
       AGENT_LLM: mock
       WHATSAPP_PROVIDER: mock
+      WEBHOOK_DELIVERY: ${WEBHOOK_DELIVERY:-off}
+      WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+      TURNOFLOW_DELIVERY_PRIVATE_KEY: ${TURNOFLOW_DELIVERY_PRIVATE_KEY:-}
+      TURNOFLOW_DELIVERY_PREVIOUS_PRIVATE_KEY: ${TURNOFLOW_DELIVERY_PREVIOUS_PRIVATE_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
